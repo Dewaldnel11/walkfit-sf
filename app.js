@@ -6,7 +6,7 @@
   const WALK_M_PER_MIN = 80;   // 4.8 km/h
   const DETOUR = 1.3;          // street grid vs straight line
   const MAX_LOCS = 5;
-  const COLORS = ["#c8102e", "#141414", "#7a7268", "#8e0b1f", "#3d3a36"];
+  const COLORS = ["#000", "#000", "#000", "#000", "#000"];
   const LETTERS = ["A", "B", "C", "D", "E"];
   const HUES = ["#1a8a4a", "#6b8e23", "#c0392b", "#8d5524", "#e67e22", "#b7791f", "#2357d6", "#2e9e5b", "#16a2b8", "#d6452f", "#7b3fc4", "#34495e"];
   const DEFAULT_W = { grocery: 2, pharmacy: 2, coffee: 1, food: 1, gym: 1, park: 1, laundry: 1, clinic: 1, transit: 1, corner: 1, bar: 0, school: 0 };
@@ -237,7 +237,7 @@
     state.focus = n;
     renderAreas(); drawMap();
     const cell = AR.cells[ranked[n].k];
-    if (fly && map) map.flyTo({ center: [cell.lon, cell.lat], zoom: 14, duration: 700 });
+    if (fly && map) map.easeTo({ center: [cell.lon, cell.lat], zoom: 14.5, duration: 700, padding: pad() });
     const li = document.querySelector(`[data-area="${n}"]`);
     li && li.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
@@ -259,17 +259,61 @@
     }).join("");
   }
 
+  // ---------- walk area: triangulated, not a circle ----------
+  // Take every address and place within the walk radius, build a Delaunay triangle mesh,
+  // and drop triangles with an edge longer than ALPHA_M. What's left is the area you can
+  // actually walk to: it follows coastlines, big parks and the street pattern.
+  const ALPHA_M = 140;
+  const walkCache = new Map();
+  function walkArea(loc) {
+    const key = `${loc.lat.toFixed(5)},${loc.lon.toFixed(5)},${state.t},${A ? 1 : 0}`;
+    if (walkCache.has(key)) return walkCache.get(key);
+    const r = radiusM(state.t), kx = 111320 * Math.cos(loc.lat * rad), ky = 110574;
+    const pts = [];
+    const take = (lon, lat) => { if (dist(loc.lat, loc.lon, lat, lon) <= r) pts.push([lon, lat]); };
+    const dLat = r / ky, dLon = r / kx;
+    if (A) for (let i = 0; i < A.a.length; i += 3) {
+      const lon = A.a[i + 1] / 1e5, lat = A.a[i + 2] / 1e5;
+      if (Math.abs(lat - loc.lat) <= dLat && Math.abs(lon - loc.lon) <= dLon) take(lon, lat);
+    }
+    for (let i = 0; i < P.p.length; i += 4) {
+      const lon = P.p[i + 1] / 1e5, lat = P.p[i + 2] / 1e5;
+      if (Math.abs(lat - loc.lat) <= dLat && Math.abs(lon - loc.lon) <= dLon) take(lon, lat);
+    }
+    pts.push([loc.lon, loc.lat]);
+    let out;
+    if (pts.length < 8 || typeof d3 === "undefined" || !d3.Delaunay) {
+      out = { tris: [{ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [circle(loc.lat, loc.lon, r)] } }], edges: [] };
+    } else {
+      const del = d3.Delaunay.from(pts), t = del.triangles, tris = [], edgeCount = new Map();
+      const len = (i, j) => Math.hypot((pts[i][0] - pts[j][0]) * kx, (pts[i][1] - pts[j][1]) * ky);
+      for (let n = 0; n < t.length; n += 3) {
+        const [a1, b1, c1] = [t[n], t[n + 1], t[n + 2]];
+        if (len(a1, b1) > ALPHA_M || len(b1, c1) > ALPHA_M || len(c1, a1) > ALPHA_M) continue;
+        tris.push({ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [[pts[a1], pts[b1], pts[c1], pts[a1]]] } });
+        for (const [u, v] of [[a1, b1], [b1, c1], [c1, a1]]) { const k = u < v ? u + "_" + v : v + "_" + u; edgeCount.set(k, (edgeCount.get(k) || 0) + 1); }
+      }
+      // boundary = edges used by exactly one kept triangle
+      const edges = [];
+      edgeCount.forEach((c, k) => { if (c === 1) { const [u, v] = k.split("_").map(Number); edges.push([pts[u], pts[v]]); } });
+      out = { tris, edges: [{ type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates: edges } }] };
+    }
+    walkCache.set(key, out);
+    return out;
+  }
+
   // ---------- map ----------
+  const EMPTY = { type: "FeatureCollection", features: [] };
   function drawMap() {
     if (!mapReady) return;
     const cmp = state.view === "compare", ar = state.view === "areas";
     const heat = ar || (state.view === "start" && state.picks.length > 0); // live preview while picking
-    // area heat map + numbered top-10 markers
     areaMarkers.forEach((m) => m.remove()); areaMarkers = [];
     map.setLayoutProperty("cells", "visibility", heat ? "visible" : "none");
+    const lg = $("#legend");
     if (heat && AR) {
       const fk = ar && state.focus != null && ranked[state.focus] ? ranked[state.focus].k : -1;
-      const feats = AR.cells.map((c, k) => ({ type: "Feature", properties: { s: cellScore(c, state.picks), h: AR.hoods[c.h], f: k === fk ? 1 : 0 }, geometry: { type: "Polygon", coordinates: [cellPoly(c, 0.9)] } }));
+      const feats = AR.cells.map((c, k) => ({ type: "Feature", properties: { s: cellScore(c, state.picks), h: AR.hoods[c.h], f: k === fk ? 1 : 0 }, geometry: { type: "Polygon", coordinates: [cellPoly(c, 0.92)] } }));
       map.getSource("cells").setData({ type: "FeatureCollection", features: feats });
       areaMarkers = !ar ? [] : ranked.map((r, n) => {
         const el = document.createElement("div");
@@ -279,40 +323,29 @@
         const c = AR.cells[r.k];
         return new maplibregl.Marker({ element: el }).setLngLat([c.lon, c.lat]).addTo(map);
       });
-    }
-    markers.forEach((m) => m.remove());
+      lg.hidden = false;
+      lg.innerHTML = `<b>Match</b><div class="ramp"></div><div class="ramp-l"><span>0</span><span>100</span></div>`;
+    } else lg.hidden = true;
+    markers.forEach((m) => m.remove()); markers = [];
     if (!cmp) {
-      markers = [];
-      map.getSource("rings").setData({ type: "FeatureCollection", features: [] });
-      map.getSource("dots").setData({ type: "FeatureCollection", features: [] });
-      const lg = $("#legend");
-      lg.hidden = !heat;
-      lg.innerHTML = heat ? `<b>Match for ${esc(pickLabel(state.picks))}</b><div class="ramp"></div><div class="ramp-l"><span>Low</span><span>Taller &amp; brighter = better</span><span>High</span></div>` : "";
+      map.getSource("walk").setData(EMPTY); map.getSource("walk-edge").setData(EMPTY); map.getSource("dots").setData(EMPTY);
       return;
     }
     markers = state.locs.map((l, k) => {
       const el = document.createElement("div");
-      el.className = "mk"; el.style.background = COLORS[k];
+      el.className = "mk" + (k === state.active ? " on" : "");
       el.textContent = LETTERS[k];
       el.title = l.label;
       el.addEventListener("click", (e) => { e.stopPropagation(); state.active = k; render(); });
       return new maplibregl.Marker({ element: el }).setLngLat([l.lon, l.lat]).addTo(map);
     });
-    const rings = state.locs.map((l, k) => ({ type: "Feature", properties: { color: COLORS[k], active: k === state.active ? 1 : 0 },
-      geometry: { type: "Polygon", coordinates: [circle(l.lat, l.lon, radiusM(state.t))] } }));
-    map.getSource("rings").setData({ type: "FeatureCollection", features: rings });
     const act = state.locs[state.active];
-    let dots = [];
-    if (act) {
-      const per = analyze(act);
-      per.forEach((c, i) => { if (state.w[CATS[i].id]) c.inside.forEach(([lon, lat, cat, ni]) => dots.push({ type: "Feature", properties: { cat, name: P.names[ni], label: CATS[cat].label, icon: CATS[cat].icon }, geometry: { type: "Point", coordinates: [lon, lat] } })); });
-    }
+    const wa = act ? walkArea(act) : { tris: [], edges: [] };
+    map.getSource("walk").setData({ type: "FeatureCollection", features: wa.tris });
+    map.getSource("walk-edge").setData({ type: "FeatureCollection", features: wa.edges });
+    const dots = [];
+    if (act) analyze(act).forEach((c, i) => { if (state.w[CATS[i].id]) c.inside.forEach(([lon, lat, cat, ni]) => dots.push({ type: "Feature", properties: { name: P.names[ni], label: CATS[cat].label }, geometry: { type: "Point", coordinates: [lon, lat] } })); });
     map.getSource("dots").setData({ type: "FeatureCollection", features: dots });
-    const lg = document.getElementById("legend");
-    if (lg) {
-      lg.hidden = !act;
-      lg.innerHTML = act ? `<b>Within ${state.t} min of ${LETTERS[state.active]}</b>` + CATS.map((c, i) => state.w[c.id] ? `<span><i style="background:${HUES[i % HUES.length]}"></i>${c.label}</span>` : "").join("") : "";
-    }
   }
 
   function fit() {
@@ -320,62 +353,89 @@
     const b = new maplibregl.LngLatBounds();
     const r = radiusM(state.t);
     state.locs.forEach((l) => circle(l.lat, l.lon, r).forEach((p) => b.extend(p)));
-    const cam = map.cameraForBounds(b, { padding: 40, maxZoom: 16 });
-    map.easeTo({ ...cam, pitch: 55, bearing: -17, duration: 900 });
+    map.fitBounds(b, { padding: pad(), maxZoom: 16, duration: 900 });
+  }
+  // keep the subject clear of the floating panel
+  function pad() {
+    const p = $("#panel").getBoundingClientRect(), w = innerWidth;
+    if (w <= 900) return { top: 30, left: 30, right: 30, bottom: Math.min(innerHeight - p.top, innerHeight * 0.55) + 20 };
+    return { top: 40, bottom: 40, right: 70, left: p.right + 30 };
   }
 
   function firstSymbolLayer() {
     const l = map.getStyle().layers.find((x) => x.type === "symbol");
     return l && l.id;
   }
-  // camera per step: tilted overview for picking/areas, closer 3D street view for addresses
+  const SF = [[-122.515, 37.708], [-122.357, 37.812]];
+  // camera per step; keeps whatever pitch/bearing the user has chosen
   function camera(view) {
     if (!map) return;
     if (view === "compare") { fit(); return; }
     if (view === "areas" && ranked.length) {
       const b = new maplibregl.LngLatBounds();
       ranked.forEach((r) => b.extend([AR.cells[r.k].lon, AR.cells[r.k].lat]));
-      const cam = map.cameraForBounds(b, { padding: 70, maxZoom: 13.6 });
-      map.easeTo({ ...cam, pitch: 50, bearing: -17, duration: 900 });
-    } else map.easeTo({ center: [-122.44, 37.758], zoom: 11.9, pitch: 45, bearing: -17, duration: 900 });
+      map.fitBounds(b, { padding: pad(), maxZoom: 14, duration: 900 });
+    } else map.fitBounds(SF, { padding: pad(), duration: 900 });
+  }
+  function resetView() { map.stop(); map.easeTo({ pitch: 0, bearing: 0, duration: 500 }); setTimeout(() => map.fitBounds(SF, { padding: pad(), duration: 700 }), 520); }
+  function toggle3D(btn) {
+    const flat = map.getPitch() < 5;
+    map.easeTo({ pitch: flat ? 60 : 0, bearing: flat ? -25 : 0, duration: 800 });
+    btn.textContent = flat ? "2D" : "3D";
+  }
+  // small control group under zoom: reset view, 2D/3D
+  class ViewControl {
+    onAdd() {
+      const c = document.createElement("div");
+      c.className = "maplibregl-ctrl maplibregl-ctrl-group viewctl";
+      c.innerHTML = `<button type="button" title="Reset view" aria-label="Reset view" data-a="reset">⤢</button><button type="button" title="Toggle 3D" aria-label="Toggle 3D" data-a="tilt">3D</button>`;
+      c.addEventListener("click", (e) => {
+        const b = e.target.closest("button"); if (!b) return;
+        if (b.dataset.a === "reset") { resetView(); c.querySelector('[data-a="tilt"]').textContent = "3D"; }
+        else toggle3D(b);
+      });
+      map.on("pitchend", () => (c.querySelector('[data-a="tilt"]').textContent = map.getPitch() < 5 ? "3D" : "2D"));
+      return c;
+    }
+    onRemove() {}
   }
 
   function initMap() {
+    // open on a tilted 3D city view, then settle to a flat top-down map
     map = new maplibregl.Map({
       container: "map",
-      style: "https://tiles.openfreemap.org/styles/positron",  // quiet grey basemap; we add 3D buildings below
-      center: [-122.44, 37.758], zoom: 12, pitch: 45, bearing: -17, maxPitch: 70, attributionControl: { compact: true },
+      style: "https://tiles.openfreemap.org/styles/positron",
+      center: [-122.418, 37.776], zoom: 14.2, pitch: 68, bearing: -38, maxPitch: 75, attributionControl: { compact: true },
     });
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
+    map.addControl(new ViewControl(), "top-right");
     map.on("load", () => {
       mapReady = true;
-      const palette = ["match", ["get", "cat"]];
-      CATS.forEach((c, i) => palette.push(i, HUES[i % HUES.length]));
-      palette.push("#888");
-      map.addLayer({ id: "buildings-3d", type: "fill-extrusion", source: "openmaptiles", "source-layer": "building", minzoom: 14,
-        paint: { "fill-extrusion-color": "#d8d1c4", "fill-extrusion-height": ["coalesce", ["get", "render_height"], 8],
-          "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0], "fill-extrusion-opacity": 0.85 } }, firstSymbolLayer());
-      map.addSource("cells", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
-      // 3D columns: taller and brighter = better match (viridis ramp; focused block in pink)
+      map.addLayer({ id: "buildings-3d", type: "fill-extrusion", source: "openmaptiles", "source-layer": "building", minzoom: 13,
+        paint: { "fill-extrusion-color": "#d4d4d4", "fill-extrusion-height": ["coalesce", ["get", "render_height"], 8],
+          "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0], "fill-extrusion-opacity": 0.9 } }, firstSymbolLayer());
+      map.addSource("cells", { type: "geojson", data: EMPTY });
+      // greyscale columns: darker and taller = better match; the selected block is white
       map.addLayer({ id: "cells", type: "fill-extrusion", source: "cells", paint: {
-        "fill-extrusion-color": ["case", ["==", ["get", "f"], 1], "#141414",
-          ["interpolate", ["linear"], ["get", "s"], 0, "#e9e2d6", 45, "#e2b3a6", 70, "#d9604f", 85, "#c8102e", 97, "#6e0617"]],
-        "fill-extrusion-height": ["+", 8, ["*", 650, ["^", ["/", ["get", "s"], 100], 4]]],
-        "fill-extrusion-base": 0,
-        "fill-extrusion-opacity": 0.82 } }, firstSymbolLayer());
+        "fill-extrusion-color": ["case", ["==", ["get", "f"], 1], "#ffffff",
+          ["interpolate", ["linear"], ["get", "s"], 0, "#efefef", 50, "#c4c4c4", 75, "#7a7a7a", 90, "#3a3a3a", 98, "#0a0a0a"]],
+        "fill-extrusion-height": ["+", 6, ["*", 650, ["^", ["/", ["get", "s"], 100], 4]]],
+        "fill-extrusion-base": 0, "fill-extrusion-opacity": 0.85 } }, firstSymbolLayer());
       map.on("click", "cells", (e) => {
         if (state.view !== "areas") return;
         const p = e.features[0].properties;
-        new maplibregl.Popup({ closeButton: false }).setLngLat(e.lngLat).setHTML(`<b>${esc(p.h)}</b><br>${p.s} match for this block`).addTo(map);
+        new maplibregl.Popup({ closeButton: false }).setLngLat(e.lngLat).setHTML(`<b>${esc(p.h)}</b><br>${p.s} / 100 for this block`).addTo(map);
       });
-      map.addSource("rings", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
-      map.addSource("dots", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
-      map.addLayer({ id: "ring-fill", type: "fill", source: "rings", paint: { "fill-color": ["get", "color"], "fill-opacity": ["case", ["==", ["get", "active"], 1], 0.10, 0.04] } });
-      map.addLayer({ id: "ring-line", type: "line", source: "rings", paint: { "line-color": ["get", "color"], "line-width": ["case", ["==", ["get", "active"], 1], 2, 1], "line-dasharray": [2, 1.5] } });
-      map.addLayer({ id: "dots", type: "circle", source: "dots", paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, 2.5, 16, 6], "circle-color": palette, "circle-stroke-color": "#fff", "circle-stroke-width": 1 } });
+      map.addSource("walk", { type: "geojson", data: EMPTY });
+      map.addSource("walk-edge", { type: "geojson", data: EMPTY });
+      map.addSource("dots", { type: "geojson", data: EMPTY });
+      map.addLayer({ id: "walk", type: "fill", source: "walk", paint: { "fill-color": "#000", "fill-opacity": 0.07, "fill-antialias": false } });
+      map.addLayer({ id: "walk-mesh", type: "line", source: "walk", minzoom: 15, paint: { "line-color": "#000", "line-opacity": 0.08, "line-width": 0.5 } });
+      map.addLayer({ id: "walk-edge", type: "line", source: "walk-edge", paint: { "line-color": "#000", "line-width": 1.5 } });
+      map.addLayer({ id: "dots", type: "circle", source: "dots", paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, 2, 16, 4.5], "circle-color": "#000", "circle-stroke-color": "#fff", "circle-stroke-width": 1 } });
       map.on("click", "dots", (e) => {
         const f = e.features[0];
-        new maplibregl.Popup({ closeButton: false }).setLngLat(f.geometry.coordinates).setHTML(`${f.properties.icon} <b>${esc(f.properties.name)}</b><br><small>${esc(f.properties.label)}</small>`).addTo(map);
+        new maplibregl.Popup({ closeButton: false }).setLngLat(f.geometry.coordinates).setHTML(`<b>${esc(f.properties.name)}</b><br><small>${esc(f.properties.label)}</small>`).addTo(map);
       });
       map.on("mouseenter", "dots", () => (map.getCanvas().style.cursor = "pointer"));
       map.on("mouseleave", "dots", () => (map.getCanvas().style.cursor = ""));
@@ -385,7 +445,12 @@
         addLoc(e.lngLat.lat, e.lngLat.lng, null);
       });
       render();
-      if (state.view === "compare" && state.locs.length) fit();
+      // intro: hold the 3D view a moment, then fly down to the flat 2D map
+      setTimeout(() => {
+        if (state.view === "compare" && state.locs.length) { map.easeTo({ pitch: 0, bearing: 0, duration: 2200 }); setTimeout(fit, 2250); return; }
+        const cam = map.cameraForBounds(state.view === "areas" && ranked.length ? ranked.reduce((b, r) => b.extend([AR.cells[r.k].lon, AR.cells[r.k].lat]), new maplibregl.LngLatBounds()) : SF, { padding: pad() });
+        map.flyTo({ ...cam, pitch: 0, bearing: 0, duration: 3200, curve: 1.2, essential: true });
+      }, 700);
     });
   }
 
@@ -628,7 +693,7 @@
       const rm = e.target.closest("[data-rm]");
       if (rm) { state.locs.splice(+rm.dataset.rm, 1); state.active = Math.max(0, Math.min(state.active, state.locs.length - 1)); render(); return; }
       const f = e.target.closest("[data-focus]");
-      if (f) { state.active = +f.dataset.focus; render(); const l = state.locs[state.active]; map && map.flyTo({ center: [l.lon, l.lat], zoom: 15 }); return; }
+      if (f) { state.active = +f.dataset.focus; render(); const l = state.locs[state.active]; map && map.easeTo({ center: [l.lon, l.lat], zoom: 15, padding: pad(), duration: 700 }); return; }
       if (e.target.id === "share") {
         navigator.clipboard?.writeText(location.href).then(() => (e.target.textContent = "Link copied ✓"), () => prompt("Copy this link:", location.href));
       }

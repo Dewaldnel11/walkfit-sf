@@ -53,7 +53,7 @@ BBOX=-122.517,37.707,-122.355,37.833
 
 ## Stack
 
-A static site: plain HTML/CSS/JS, MapLibre GL and OpenFreeMap tiles. There's no build step, backend or API keys, and everything runs in the browser. It's designed for desktop browsers and adapts to iPad and phone, with the map on top and the panel below.
+A static site: plain HTML/CSS/JS, MapLibre GL, OpenFreeMap tiles and d3-delaunay. Brutalist, minimal UI: a floating panel over a full-screen map that opens with a 3D-to-2D camera move, with Reset view and 2D/3D controls. There's no build step, backend or API keys, and everything runs in the browser. It's designed for desktop browsers and adapts to iPad and phone, with the map on top and the panel below.
 
 Run locally: `python3 -m http.server`, then open http://localhost:8000.
 
@@ -61,7 +61,7 @@ Run locally: `python3 -m http.server`, then open http://localhost:8000.
 
 - **Access, not ratings.** I considered Google Places ratings. Its terms don't allow storing ratings or showing them on a non-Google map, it needs a billing account, and it would have pushed Overture into the background. "How many good options are within a short walk" is the honest proxy, and every number can be traced back to the data.
 - **Bubbles, not free text.** An early version parsed typed phrases ("I like to go out") with a synonym list. Bubbles are faster, show what's possible, and can't misread you.
-- **Walking time is estimated**: straight-line distance × 1.3 at 4.8 km/h, which ignores hills and freeways. Next step: true isochrones on Overture `transportation` segments.
+- **The walk area is triangulated, not a circle.** Every address and place within reach is meshed with a Delaunay triangulation (d3-delaunay), and triangles with an edge longer than 140 m are dropped. The shape that's left follows the coast, large parks, and lots with nothing in them. Reach itself is still estimated (straight-line distance × 1.3 at 4.8 km/h), so hills and freeways aren't modelled. Next step: true isochrones on Overture `transportation` segments.
 - **Neighborhood labels are approximate.** Blocks take the name of the nearest Overture neighborhood point, because Overture has polygons for only a few SF neighborhoods. Near a boundary a block can carry the neighbor's name.
 - **Parks are points**, so a large park reads as farther away than its edge. Next step: park polygons from `base/land_use`.
 - **No rent, safety or noise.** Those matter, but they aren't in Overture and I didn't want to mix in sources I couldn't verify. The ranking says what it measures.
