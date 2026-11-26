@@ -149,12 +149,13 @@
     $("#chips").innerHTML = ORDER.filter(catById).map((id) => {
       const on = state.picks.includes(id), full = !on && state.picks.length >= MAX_PICKS;
       const [icon, text] = ACTIVITY[id];
-      return `<button class="chip" data-pick="${id}" aria-pressed="${on}" ${full ? 'aria-disabled="true"' : ""}>
+      const hue = HUES[CATS.findIndex((c) => c.id === id) % HUES.length];
+      return `<button class="chip" style="--hue:${hue}" data-pick="${id}" aria-pressed="${on}" ${full ? 'aria-disabled="true"' : ""}>
         <span class="ic">${on ? `<b>${state.picks.indexOf(id) + 1}</b>` : icon}</span>${text}</button>`;
     }).join("");
     $("#go-areas").disabled = !state.picks.length;
     $("#go-areas").textContent = state.picks.length ? `Show my top 10 areas` : "Pick at least one";
-    $("#understood").textContent = `${state.picks.length} of ${MAX_PICKS} picked`;
+    $("#understood").textContent = state.picks.length ? `${state.picks.length} of ${MAX_PICKS} picked` : "";
   }
   function togglePick(id) {
     const i = state.picks.indexOf(id);
@@ -213,15 +214,23 @@
     $("#areas").innerHTML = ranked.map((r, n) => {
       const cell = AR.cells[r.k];
       return `<li class="area ${state.focus === n ? "active" : ""}" data-area="${n}">
-        <div class="area-h"><span class="rank">${n + 1}</span><b>${esc(AR.hoods[r.h])}</b><span class="match"><b>${r.s}</b><small>/ 100</small></span></div>
-        <div class="bar"><i style="width:${r.s}%"></i></div>
+        <div class="area-h"><span class="rank" style="background:${heatColor(r.s)};color:${r.s >= 70 ? "#1c1f24" : "#fff"}">${n + 1}</span><b>${esc(AR.hoods[r.h])}</b><span class="match"><b>${r.s}</b><small>/ 100</small></span></div>
+        <div class="bar"><i style="width:${r.s}%;background:linear-gradient(90deg,#8f7fd1,${heatColor(r.s)})"></i></div>
         <ul class="why">${state.picks.map((id) => reason(cell, id)).join("")}</ul>
         <button class="btn" data-check="${n}">Check addresses here →</button>
       </li>`;
     }).join("");
   }
-  function cellPoly(cell) {
-    const [x1, y1, x2, y2] = cell.b;
+  function heatColor(s) {
+    const stops = [[0, [220, 216, 232]], [40, [143, 127, 209]], [62, [42, 157, 143]], [80, [94, 201, 98]], [95, [253, 231, 37]]];
+    let i = 0; while (i < stops.length - 2 && s > stops[i + 1][0]) i++;
+    const [a0, c0] = stops[i], [a1, c1] = stops[i + 1], t = Math.max(0, Math.min(1, (s - a0) / (a1 - a0)));
+    return `rgb(${c0.map((v, j) => Math.round(v + (c1[j] - v) * t)).join(",")})`;
+  }
+  function cellPoly(cell, shrink = 1) {  // shrink < 1 leaves a gap between 3D columns
+    let [x1, y1, x2, y2] = cell.b;
+    const dx = ((x2 - x1) * (1 - shrink)) / 2, dy = ((y2 - y1) * (1 - shrink)) / 2;
+    x1 += dx; x2 -= dx; y1 += dy; y2 -= dy;
     return [[x1, y1], [x2, y1], [x2, y2], [x1, y2], [x1, y1]];
   }
   function focusArea(n, fly = true) {
@@ -258,15 +267,14 @@
     // area heat map + numbered top-10 markers
     areaMarkers.forEach((m) => m.remove()); areaMarkers = [];
     map.setLayoutProperty("cells", "visibility", heat ? "visible" : "none");
-    map.setLayoutProperty("cell-focus", "visibility", ar ? "visible" : "none");
     if (heat && AR) {
-      const feats = AR.cells.map((c) => ({ type: "Feature", properties: { s: cellScore(c, state.picks), h: AR.hoods[c.h] }, geometry: { type: "Polygon", coordinates: [cellPoly(c)] } }));
+      const fk = ar && state.focus != null && ranked[state.focus] ? ranked[state.focus].k : -1;
+      const feats = AR.cells.map((c, k) => ({ type: "Feature", properties: { s: cellScore(c, state.picks), h: AR.hoods[c.h], f: k === fk ? 1 : 0 }, geometry: { type: "Polygon", coordinates: [cellPoly(c, 0.9)] } }));
       map.getSource("cells").setData({ type: "FeatureCollection", features: feats });
-      const f = state.focus != null && ranked[state.focus] ? [{ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [cellPoly(AR.cells[ranked[state.focus].k])] } }] : [];
-      map.getSource("cell-focus").setData({ type: "FeatureCollection", features: f });
       areaMarkers = !ar ? [] : ranked.map((r, n) => {
         const el = document.createElement("div");
         el.className = "amk" + (state.focus === n ? " on" : "");
+        if (state.focus !== n) { el.style.background = heatColor(r.s); el.style.color = r.s >= 70 ? "#1c1f24" : "#fff"; }
         el.textContent = n + 1; el.title = AR.hoods[r.h];
         el.addEventListener("click", (e) => { e.stopPropagation(); focusArea(n, false); });
         const c = AR.cells[r.k];
@@ -278,7 +286,9 @@
       markers = [];
       map.getSource("rings").setData({ type: "FeatureCollection", features: [] });
       map.getSource("dots").setData({ type: "FeatureCollection", features: [] });
-      $("#legend").hidden = true;
+      const lg = $("#legend");
+      lg.hidden = !heat;
+      lg.innerHTML = heat ? `<b>Match for ${esc(pickLabel(state.picks))}</b><div class="ramp"></div><div class="ramp-l"><span>Low</span><span>Taller &amp; brighter = better</span><span>High</span></div>` : "";
       return;
     }
     markers = state.locs.map((l, k) => {
@@ -311,27 +321,46 @@
     const b = new maplibregl.LngLatBounds();
     const r = radiusM(state.t);
     state.locs.forEach((l) => circle(l.lat, l.lon, r).forEach((p) => b.extend(p)));
-    map.fitBounds(b, { padding: 40, maxZoom: 16, duration: 600 });
+    const cam = map.cameraForBounds(b, { padding: 40, maxZoom: 16 });
+    map.easeTo({ ...cam, pitch: 55, bearing: -17, duration: 900 });
+  }
+
+  function firstSymbolLayer() {
+    const l = map.getStyle().layers.find((x) => x.type === "symbol");
+    return l && l.id;
+  }
+  // camera per step: tilted overview for picking/areas, closer 3D street view for addresses
+  function camera(view) {
+    if (!map) return;
+    if (view === "compare") { fit(); return; }
+    if (view === "areas" && ranked.length) {
+      const b = new maplibregl.LngLatBounds();
+      ranked.forEach((r) => b.extend([AR.cells[r.k].lon, AR.cells[r.k].lat]));
+      const cam = map.cameraForBounds(b, { padding: 70, maxZoom: 13.6 });
+      map.easeTo({ ...cam, pitch: 50, bearing: -17, duration: 900 });
+    } else map.easeTo({ center: [-122.44, 37.758], zoom: 11.9, pitch: 45, bearing: -17, duration: 900 });
   }
 
   function initMap() {
     map = new maplibregl.Map({
       container: "map",
-      style: "https://tiles.openfreemap.org/styles/positron",
-      center: [-122.437, 37.765], zoom: 12.2, attributionControl: { compact: true },
+      style: "https://tiles.openfreemap.org/styles/liberty",   // colour basemap with 3D buildings
+      center: [-122.44, 37.758], zoom: 12, pitch: 45, bearing: -17, maxPitch: 70, attributionControl: { compact: true },
     });
-    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
     map.on("load", () => {
       mapReady = true;
       const palette = ["match", ["get", "cat"]];
       CATS.forEach((c, i) => palette.push(i, HUES[i % HUES.length]));
       palette.push("#888");
       map.addSource("cells", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
-      map.addSource("cell-focus", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
-      map.addLayer({ id: "cells", type: "fill", source: "cells", paint: {
-        "fill-color": ["interpolate", ["linear"], ["get", "s"], 0, "#f4f1ea", 40, "#c7e3c0", 70, "#5fb37a", 90, "#1a7a46"],
-        "fill-opacity": 0.55, "fill-outline-color": "rgba(255,255,255,0.6)" } });
-      map.addLayer({ id: "cell-focus", type: "line", source: "cell-focus", paint: { "line-color": "#1c1f24", "line-width": 2.5 } });
+      // 3D columns: taller and brighter = better match (viridis ramp; focused block in pink)
+      map.addLayer({ id: "cells", type: "fill-extrusion", source: "cells", paint: {
+        "fill-extrusion-color": ["case", ["==", ["get", "f"], 1], "#ff2d87",
+          ["interpolate", ["linear"], ["get", "s"], 0, "#dcd8e8", 40, "#8f7fd1", 62, "#2a9d8f", 80, "#5ec962", 95, "#fde725"]],
+        "fill-extrusion-height": ["+", 8, ["*", 650, ["^", ["/", ["get", "s"], 100], 4]]],
+        "fill-extrusion-base": 0,
+        "fill-extrusion-opacity": 0.82 } }, firstSymbolLayer());
       map.on("click", "cells", (e) => {
         if (state.view !== "areas") return;
         const p = e.features[0].properties;
@@ -494,15 +523,18 @@
 
   // ---------- events ----------
   function go(view) {
-    if (view === "areas" && !state.picks.length) view = "start";
+    if (view === "areas" && !state.picks.length) {
+      view = "start";
+      const u = $("#understood");
+      u.textContent = "Pick at least one activity first ↑";
+      u.classList.remove("nudge"); void u.offsetWidth; u.classList.add("nudge");
+      $("#chips").classList.remove("nudge"); void $("#chips").offsetWidth; $("#chips").classList.add("nudge");
+    }
+    const changed = state.view !== view;
     state.view = view; state.focus = null;
     render();
-    if (view === "compare") fit();
-    else if (view === "areas" && map && ranked.length) {
-      const b = new maplibregl.LngLatBounds();
-      ranked.forEach((r) => b.extend([AR.cells[r.k].lon, AR.cells[r.k].lat]));
-      map.fitBounds(b, { padding: 50, maxZoom: 14, duration: 600 });
-    } else if (map) map.fitBounds([[-122.515, 37.708], [-122.357, 37.81]], { padding: 20, duration: 600 });
+    if (changed || view !== "start") camera(view);
+    if (view === "start" && !state.picks.length) $("#understood").textContent = "Pick at least one activity first ↑";
     $("#panel").scrollTop = 0;
   }
   function bind() {
