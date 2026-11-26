@@ -464,6 +464,30 @@
     const world = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]];
     return { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [world, ring.slice().reverse()] } }] };
   }
+  // ---------- basemap: calm grey everywhere, colourful "Liberty" (Valid's look) inside an area ----------
+  const BASE = { calm: "https://tiles.openfreemap.org/styles/positron", color: "https://tiles.openfreemap.org/styles/liberty" };
+  const OUR_SRC = ["mask", "cells", "walk", "walk-edge", "links", "dots", "spots"];
+  const UNDER = ["buildings-3d", "cells"];                                  // below basemap labels
+  const OVER = ["mask", "walk", "walk-mesh", "walk-edge", "links", "dots", "spots", "spot-num"];  // on top
+  let base = "calm";
+  function setBase(name) {
+    if (base === name || !mapReady) return;
+    base = name; mapReady = false;
+    map.setStyle(BASE[name], { diff: false, transformStyle: (prev, next) => {
+      const keep = (ids) => ids.map((id) => prev.layers.find((l) => l.id === id)).filter(Boolean);
+      const layers = next.layers.filter((l) => l.id !== "building-3d");
+      const sym = layers.findIndex((l) => l.type === "symbol");
+      layers.splice(sym < 0 ? layers.length : sym, 0, ...keep(UNDER));
+      const sources = { ...next.sources };
+      OUR_SRC.forEach((s) => { if (prev.sources[s]) sources[s] = prev.sources[s]; });
+      return { ...next, sources, layers: [...layers, ...keep(OVER)] };
+    } });
+    map.once("style.load", () => {
+      mapReady = true; quietOn = null; quietOrig.clear();
+      map.setPaintProperty("buildings-3d", "fill-extrusion-color", name === "color" ? "hsl(35,8%,85%)" : "#dcdcd8");
+      drawMap();
+    });
+  }
   // fade basemap labels and roads back while results are on screen
   let quietOn = null; const quietOrig = new Map();
   function quietBase(on) {
@@ -531,7 +555,9 @@
     if (!mapReady) return;
     const cmp = state.view === "compare", ar = state.view === "areas";
     const heat = ar || (state.view === "start" && state.picks.length > 0); // live preview while picking
-    quietBase(ar || cmp);
+    const wantBase = ar && state.detail ? "color" : "calm";
+    if (wantBase !== base) { setBase(wantBase); return; }   // drawMap runs again once the new style is in
+    quietBase((ar && !state.detail) || cmp);
     clearSel();
     map.getSource("mask").setData(EMPTY);
     areaMarkers.forEach((m) => m.remove()); areaMarkers = [];
@@ -551,7 +577,7 @@
         const c = AR.cells[r.k];
         return new maplibregl.Marker({ element: el }).setLngLat([c.lon, c.lat]).addTo(map);
       });
-      lg.hidden = false;
+      lg.hidden = !!(ar && state.detail);
       lg.innerHTML = `<b>Match</b><div class="ramp"></div><div class="ramp-l"><span>0</span><span>100</span></div>`;
     } else lg.hidden = true;
     markers.forEach((m) => m.remove()); markers = [];
@@ -670,7 +696,8 @@
           "fill-extrusion-base": ["interpolate", ["linear"], ["zoom"], 12, 0, 14.5, ["coalesce", ["get", "render_min_height"], 0]],
           "fill-extrusion-opacity": ["interpolate", ["linear"], ["zoom"], 12, 0, 13.5, 0.9] } }, firstSymbolLayer());
       map.addSource("mask", { type: "geojson", data: EMPTY });
-      map.addLayer({ id: "mask", type: "fill", source: "mask", paint: { "fill-color": "#1C2A2D", "fill-opacity": 0.16, "fill-opacity-transition": { duration: 450 } } }, firstSymbolLayer());
+      // outside the working area fades to paper; zooming out brings the city back
+      map.addLayer({ id: "mask", type: "fill", source: "mask", paint: { "fill-color": "#FBFAF7", "fill-opacity": ["interpolate", ["linear"], ["zoom"], 12.8, 0, 14.2, 0.82] } });
       map.addSource("cells", { type: "geojson", data: EMPTY, promoteId: "k" });
       // greyscale columns: darker and taller = better match; the selected block is white
       map.addLayer({ id: "cells", type: "fill-extrusion", source: "cells", paint: {
@@ -694,7 +721,7 @@
       map.addSource("walk", { type: "geojson", data: EMPTY });
       map.addSource("walk-edge", { type: "geojson", data: EMPTY });
       map.addSource("dots", { type: "geojson", data: EMPTY });
-      map.addLayer({ id: "walk", type: "fill", source: "walk", paint: { "fill-color": "#0E5A5C", "fill-opacity": 0.08, "fill-antialias": false } });
+      map.addLayer({ id: "walk", type: "fill", source: "walk", paint: { "fill-color": "#0E5A5C", "fill-opacity": 0.035, "fill-antialias": false } });
       map.addLayer({ id: "walk-mesh", type: "line", source: "walk", minzoom: 15, paint: { "line-color": "#0E5A5C", "line-opacity": 0.10, "line-width": 0.5 } });
       map.addLayer({ id: "walk-edge", type: "line", source: "walk-edge", paint: { "line-color": "#0E5A5C", "line-width": 1.5 } });
       map.addSource("links", { type: "geojson", data: EMPTY });
