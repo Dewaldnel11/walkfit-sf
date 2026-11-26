@@ -50,10 +50,26 @@ rows = con.sql(f"""
       WHERE coalesce(operating_status, 'open') = 'open'
         AND confidence >= 0.6
         AND names.primary IS NOT NULL
+        AND (basic_category <> 'food_and_beverage_store' OR confidence >= 0.8)   -- stricter for groceries
     ) WHERE cat IS NOT NULL
     ORDER BY cat, name
 """).fetchall()
 
+# Clean-up: drop obvious mis-tags (e.g. a tech company tagged "grocery_store") and
+# de-duplicate the same business listed twice within ~40 m by different sources.
+import re
+BAD = re.compile(r"distribution cent|technolog|wholesale|headquarters|corporate office|consulting|software", re.I)
+GROCERY, kept, seen = [c[0] for c in CATS].index("grocery"), [], {}
+for cat, name, x, y in rows:
+    if BAD.search(name):
+        continue
+    k = (cat, re.sub(r"[^a-z0-9]", "", name.lower()), x // 40, y // 40)   # ~40 m buckets (1e-5 deg units)
+    if k in seen:
+        continue
+    seen[k] = 1
+    kept.append((cat, name, x, y))
+print("cleanup: kept", len(kept), "of", len(rows))
+rows = kept
 names, name_idx, flat = [], {}, []
 for cat, name, x, y in rows:
     if name not in name_idx:

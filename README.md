@@ -41,6 +41,7 @@ Sanity check: *going out + working out + cooking at home* gives Duboce Triangle,
   - In an area, everything outside the triangulated walk area is dimmed with a world-minus-area mask.
   - Hovering a ranked area lights up its block and pin, and the reverse.
   - Clicking a place greys out the other types and links places of the same type with a Delaunay mesh, so you can see how the bars, gyms or groceries spread around you.
+- **Working area:** opening an area switches the inside of the walk area to a colourful (cooled) Liberty basemap. Outside, the map fades to paper; zooming out brings the city back. Places carry letter codes (G groceries, F fitness, B bars…), with a map key that also highlights a category.
 - **Memory:** a refresh starts clean. "Last viewed" keeps your last five views in this browser only (localStorage) and restores any of them in one click. Shared links still open the exact view.
 
 ## Data (Overture Maps, release 2026-11-18)
@@ -87,9 +88,23 @@ Run locally: `python3 -m http.server`, then open http://localhost:8000.
 - **Data quality varies.** A few places are mislocated. Filtering on confidence removes most of them; a "report a wrong place" link would be next.
 - **San Francisco only.** Both scripts take a bounding box, so another city is a data job, not a code job.
 
+## Quality
+
+- `node --test tests/` runs unit tests for search parsing, percentile ranking, mesh shortest paths and walk-fit scoring. These live in `lib.js`, which the app shares.
+- `python3 tests/test_data.py` checks invariants on the generated data: coordinates inside SF, category counts, known neighborhoods present, and known mis-tags filtered out.
+- Map libraries are hosted with the app (`vendor/`), so no third-party CDN is needed at runtime. The app has no tracking or analytics. Recent views stay in your browser.
+- Accessibility: list rows are keyboard-operable (Enter/Space), focus is visible, text contrast is AA, `prefers-reduced-motion` is respected, and every map interaction has a list equivalent.
+
+## How I'd extend it
+
+1. **Commute filter:** add a work address and rank areas by commute time as well.
+2. **True routing** on Overture `transportation` segments (Rust to WebAssembly) to replace mesh estimates.
+3. **More cities:** the scripts take any bounding box.
+4. **Rent context** from an open source, if one with a usable licence exists.
+
 ## Files
 
-- `index.html`, `style.css`, `app.js`: the app
+- `index.html`, `style.css`, `app.js`: the app; `lib.js`: pure logic shared with tests; `vendor/`: MapLibre GL 4.7.1 and d3-delaunay 6.0.4
 - `scripts/extract.py`: Overture → places and addresses JSON
 - `scripts/areas.py`: block grid and access pre-computation
 - `data/`: generated files, committed so the site works without a build
