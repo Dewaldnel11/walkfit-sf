@@ -68,6 +68,7 @@
       if (!c.nearest || d < c.nearest.d) c.nearest = { d, name: P.names[p[i + 3]], lat, lon };
       if (d <= lim) { c.count++; c.inside.push([lon, lat, p[i], p[i + 3]]); }
     }
+    per.forEach((c) => { if (c.nearest) c.nearest.d = effD(loc, c.nearest.lon, c.nearest.lat, c.nearest.d); });
     return per;
   }
   // 100 if the nearest one is ≤ 5 min away, 0 if ≥ 20 min, linear in between.
@@ -245,7 +246,9 @@
   }
   function spotsFor(cell) {
     const ids = state.picks.length ? state.picks : ["grocery", "coffee", "park"];
-    const near = within(cell.lat, cell.lon, radiusM(10), P.p, 4, (i) => [P.p[i + 1] / 1e5, P.p[i + 2] / 1e5]);
+    const o = { lat: cell.lat, lon: cell.lon };
+    const near = within(cell.lat, cell.lon, radiusM(10), P.p, 4, (i) => [P.p[i + 1] / 1e5, P.p[i + 2] / 1e5])
+      .filter((p) => reachable(o, p.x, p.y)).map((p) => ({ ...p, d: effD(o, p.x, p.y, p.d) })).sort((p, q) => p.d - q.d);
     const lists = ids.map((id) => near.filter((p) => CATS[P.p[p.i]].id === id));
     const out = [];
     for (let r = 0; out.length < 10 && lists.some((l) => l.length > r); r++)
@@ -255,8 +258,9 @@
   function homesFor(cell, tenure) {
     if (!H) return [];
     const kinds = tenure === "buy" ? [1, 3] : [0, 2];
+    const o = { lat: cell.lat, lon: cell.lon };
     return within(cell.lat, cell.lon, radiusM(10), H.h, 1, (i) => [H.h[i][1] / 1e5, H.h[i][2] / 1e5])
-      .filter((p) => kinds.includes(H.h[p.i][0])).slice(0, 12)
+      .filter((p) => kinds.includes(H.h[p.i][0])).map((p) => ({ ...p, d: effD(o, p.x, p.y, p.d) })).sort((p, q) => p.d - q.d).slice(0, 12)
       .map((p) => ({ ...p, name: H.h[p.i][3], kind: H.kinds[H.h[p.i][0]], web: H.h[p.i][4], phone: H.h[p.i][5] }));
   }
   const fmtPhone = (p) => { const m = String(p).replace(/\D/g, "").match(/^1?(\d{3})(\d{3})(\d{4})$/); return m ? `(${m[1]}) ${m[2]}-${m[3]}` : p; };
@@ -357,10 +361,18 @@
   // actually walk to: it follows coastlines, big parks and the street pattern.
   const ALPHA_M = 140;
   const walkCache = new Map();
+  // Routing on the mesh: the alpha-filtered Delaunay edges form a path network between real
+  // addresses and places. Dijkstra from the origin across it gives a path that has to go around
+  // water, parks and empty lots. Mesh edges still cut diagonally through city blocks, so a
+  // modest grid factor is applied. The walk area = every node reachable within the walk time.
+  const MESH_DETOUR = 1.25;
+  const SPEED = { walk: 80, bike: 250, drive: 333 };   // metres per minute: 4.8, 15, 20 km/h
+  const pkey = (x, y) => x.toFixed(5) + "," + y.toFixed(5);
   function walkArea(loc) {
     const key = `${loc.lat.toFixed(5)},${loc.lon.toFixed(5)},${state.t},${A ? 1 : 0}`;
     if (walkCache.has(key)) return walkCache.get(key);
-    const r = radiusM(state.t), kx = 111320 * Math.cos(loc.lat * rad), ky = 110574;
+    const budget = (state.t * WALK_M_PER_MIN) / MESH_DETOUR;   // max mesh-path length
+    const r = budget, kx = 111320 * Math.cos(loc.lat * rad), ky = 110574;
     const pts = [];
     const take = (lon, lat) => { if (dist(loc.lat, loc.lon, lat, lon) <= r) pts.push([lon, lat]); };
     const dLat = r / ky, dLon = r / kx;
@@ -373,25 +385,59 @@
       if (Math.abs(lat - loc.lat) <= dLat && Math.abs(lon - loc.lon) <= dLon) take(lon, lat);
     }
     pts.push([loc.lon, loc.lat]);
+    const origin = pts.length - 1;
     let out;
     if (pts.length < 8 || typeof d3 === "undefined" || !d3.Delaunay) {
-      out = { tris: [{ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [circle(loc.lat, loc.lon, r)] } }], edges: [] };
+      out = { tris: [{ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [circle(loc.lat, loc.lon, radiusM(state.t))] } }], edges: [], m: null };
     } else {
-      const del = d3.Delaunay.from(pts), t = del.triangles, tris = [], edgeCount = new Map();
+      const del = d3.Delaunay.from(pts), t = del.triangles, n = pts.length;
       const len = (i, j) => Math.hypot((pts[i][0] - pts[j][0]) * kx, (pts[i][1] - pts[j][1]) * ky);
-      for (let n = 0; n < t.length; n += 3) {
-        const [a1, b1, c1] = [t[n], t[n + 1], t[n + 2]];
+      // graph from short Delaunay edges
+      const adj = Array.from({ length: n }, () => []);
+      const addE = (i, j) => { const w = len(i, j); adj[i].push(j, w); adj[j].push(i, w); };
+      const seen = new Set();
+      for (let q = 0; q < t.length; q++) {
+        const i = t[q], j = t[q % 3 === 2 ? q - 2 : q + 1], k = i < j ? i * n + j : j * n + i;
+        if (seen.has(k)) continue; seen.add(k);
+        if (len(i, j) <= ALPHA_M) addE(i, j);
+      }
+      if (!adj[origin].length) for (const j of del.neighbors(origin)) addE(origin, j);  // origin in a park/lot: connect it
+      // Dijkstra (binary heap)
+      const D = new Float64Array(n).fill(Infinity); D[origin] = 0;
+      const heap = [[0, origin]];
+      const push = (it) => { heap.push(it); let c = heap.length - 1; while (c > 0) { const p = (c - 1) >> 1; if (heap[p][0] <= heap[c][0]) break; [heap[p], heap[c]] = [heap[c], heap[p]]; c = p; } };
+      const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let c = 0; for (;;) { const l = 2 * c + 1, r2 = l + 1; let m = c; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r2 < heap.length && heap[r2][0] < heap[m][0]) m = r2; if (m === c) break; [heap[m], heap[c]] = [heap[c], heap[m]]; c = m; } } return top; };
+      while (heap.length) {
+        const [d0, u] = pop(); if (d0 > D[u] || d0 > budget) continue;
+        const a2 = adj[u]; for (let z = 0; z < a2.length; z += 2) { const v = a2[z], nd = d0 + a2[z + 1]; if (nd < D[v]) { D[v] = nd; push([nd, v]); } }
+      }
+      const ok = (i) => D[i] <= budget;
+      const tris = [], edgeCount = new Map();
+      for (let q = 0; q < t.length; q += 3) {
+        const [a1, b1, c1] = [t[q], t[q + 1], t[q + 2]];
+        if (!ok(a1) || !ok(b1) || !ok(c1)) continue;
         if (len(a1, b1) > ALPHA_M || len(b1, c1) > ALPHA_M || len(c1, a1) > ALPHA_M) continue;
         tris.push({ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [[pts[a1], pts[b1], pts[c1], pts[a1]]] } });
         for (const [u, v] of [[a1, b1], [b1, c1], [c1, a1]]) { const k = u < v ? u + "_" + v : v + "_" + u; edgeCount.set(k, (edgeCount.get(k) || 0) + 1); }
       }
-      // boundary = edges used by exactly one kept triangle
       const edges = [];
       edgeCount.forEach((c, k) => { if (c === 1) { const [u, v] = k.split("_").map(Number); edges.push([pts[u], pts[v]]); } });
-      out = { tris, edges: [{ type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates: edges } }], ring: outerRing(edges) };
+      const m = new Map();  // point -> estimated walking metres along the mesh
+      for (let i = 0; i < n; i++) if (ok(i)) m.set(pkey(pts[i][0], pts[i][1]), D[i] * MESH_DETOUR);
+      out = { tris, edges: [{ type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates: edges } }], ring: outerRing(edges), m };
     }
     walkCache.set(key, out);
     return out;
+  }
+  // effective distance: mesh walking metres expressed so walkMin() works unchanged (falls back to straight × 1.3)
+  function effD(origin, x, y, d) {
+    const wa = walkArea(origin), m = wa.m && wa.m.get(pkey(x, y));
+    return m != null ? m / DETOUR : d;
+  }
+  const reachable = (origin, x, y) => { const wa = walkArea(origin); return !wa.m || wa.m.has(pkey(x, y)); };
+  function travel(dEff) {
+    const metres = dEff * DETOUR, f = (s) => { const v = metres / s; return v < 1 ? "<1" : Math.round(v); };
+    return `Walk ${f(SPEED.walk)} · Bike ${f(SPEED.bike)} · Drive ${f(SPEED.drive)} min`;
   }
 
   // chain boundary edges into closed loops and keep the longest (the outer edge of the walk area)
@@ -436,15 +482,17 @@
   }
 
   // ---------- dot selection: grey out other types, link same-type places with a Delaunay mesh ----------
-  const dotFeature = (cat, ni, x, y, d) => ({ type: "Feature", properties: { cat, c: CAT_COLOR[CATS[cat].id], name: P.names[ni], label: CATS[cat].label, mins: Math.round(walkMin(d)) }, geometry: { type: "Point", coordinates: [x, y] } });
-  let selCat = null, selPopup = null;
+  const dotFeature = (cat, ni, x, y, d) => ({ type: "Feature", properties: { cat, c: CAT_COLOR[CATS[cat].id], name: P.names[ni], label: CATS[cat].label, mins: Math.round(walkMin(d)), d }, geometry: { type: "Point", coordinates: [x, y] } });
+  let selCat = null, selPopup = null, selKey = null;
   const LINK_MAX_M = 450;
   function selectDot(f) {
     const p = f.properties, cat = +p.cat, [x, y] = f.geometry.coordinates;
-    selPopup && selPopup.remove();
+    if (selKey === pkey(x, y)) { clearSel(); return; }   // click the same dot again to unselect
+    selKey = pkey(x, y);
+    if (selPopup) { selPopup._wfSwap = true; selPopup.remove(); }
     const where = state.view === "compare" ? `from ${LETTERS[state.active]}` : "from the block center";
     selPopup = new maplibregl.Popup({ closeButton: true, offset: 10, className: "dotpop" }).setLngLat([x, y])
-      .setHTML(`<i style="background:${esc(p.c)}"></i><b>${esc(p.name)}</b><small>${esc(p.label)} · ${p.mins < 1 ? "<1" : p.mins} min walk ${where}</small>`).addTo(map);
+      .setHTML(`<i style="background:${esc(p.c)}"></i><b>${esc(p.name)}</b><small>${esc(p.label)} · ${where}</small><small class="modes">${travel(+p.d)}</small><small class="tip">Click again to show everything</small>`).addTo(map);
     selPopup.on("close", () => { if (selPopup && !selPopup._wfSwap) clearSel(); });
     if (cat < 0) return;  // homes: popup only
     selCat = cat;
@@ -469,7 +517,7 @@
   }
   function clearSel() {
     if (!mapReady) return;
-    selCat = null;
+    selCat = null; selKey = null;
     if (selPopup) { selPopup._wfSwap = true; selPopup.remove(); selPopup = null; }
     map.getSource("links").setData(EMPTY);
     for (const [l, props] of [["dots", ["circle-opacity", "circle-stroke-opacity"]], ["spots", ["circle-opacity", "circle-stroke-opacity"]], ["spot-num", ["text-opacity"]]])
@@ -517,12 +565,13 @@
         map.getSource("mask").setData(maskFor(wa.ring));
         const homes = state.detail.mode === "homes";
         map.getSource("spots").setData({ type: "FeatureCollection", features: detailItems.map((p, n) => ({ type: "Feature",
-          properties: { n: String(n + 1), name: p.name, label: p.kind, home: homes ? 1 : 0, cat: homes ? -1 : P.p[p.i], c: homes ? "#F2A93B" : CAT_COLOR[CATS[P.p[p.i]].id], mins: Math.round(walkMin(p.d)) },
+          properties: { n: String(n + 1), name: p.name, label: p.kind, home: homes ? 1 : 0, cat: homes ? -1 : P.p[p.i], c: homes ? "#F2A93B" : CAT_COLOR[CATS[P.p[p.i]].id], mins: Math.round(walkMin(p.d)), d: p.d },
           geometry: { type: "Point", coordinates: [p.x, p.y] } })) });
         if (!homes) {
           const ids = state.picks.length ? state.picks : ["grocery", "coffee", "park"];
           const near = within(cell.lat, cell.lon, radiusM(10), P.p, 4, (i) => [P.p[i + 1] / 1e5, P.p[i + 2] / 1e5]).filter((p) => ids.includes(CATS[P.p[p.i]].id));
-          map.getSource("dots").setData({ type: "FeatureCollection", features: near.map((p) => dotFeature(P.p[p.i], P.p[p.i + 3], p.x, p.y, p.d)) });
+          const o = { lat: cell.lat, lon: cell.lon };
+          map.getSource("dots").setData({ type: "FeatureCollection", features: near.filter((p) => reachable(o, p.x, p.y)).map((p) => dotFeature(P.p[p.i], P.p[p.i + 3], p.x, p.y, effD(o, p.x, p.y, p.d))) });
         }
         const el = document.createElement("div"); el.className = "mk on"; el.textContent = "●"; el.title = "Block center";
         markers = [new maplibregl.Marker({ element: el }).setLngLat([cell.lon, cell.lat]).addTo(map)];
@@ -543,7 +592,7 @@
     map.getSource("walk-edge").setData({ type: "FeatureCollection", features: wa.edges });
     map.getSource("mask").setData(maskFor(wa.ring));
     const dots = [];
-    if (act) analyze(act).forEach((c, i) => { if (state.w[CATS[i].id]) c.inside.forEach(([lon, lat, cat, ni]) => dots.push(dotFeature(cat, ni, lon, lat, dist(act.lat, act.lon, lat, lon)))); });
+    if (act) analyze(act).forEach((c, i) => { if (state.w[CATS[i].id]) c.inside.forEach(([lon, lat, cat, ni]) => { if (reachable(act, lon, lat)) dots.push(dotFeature(cat, ni, lon, lat, effD(act, lon, lat, dist(act.lat, act.lon, lat, lon)))); }); });
     map.getSource("dots").setData({ type: "FeatureCollection", features: dots });
   }
 

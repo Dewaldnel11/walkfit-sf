@@ -330,3 +330,5 @@ h1 span { color: var(--accent); }
 #legend-sel i { width: 10px; height: 10px; border-radius: 50%; }
 #legend-sel .back { margin-left: 6px; }
 @media (max-width: 900px) { #legend-sel { top: 8px; bottom: auto; max-width: calc(100vw - 120px); font-size: 12px; } }
+.dotpop .modes { font: 500 11px var(--mono); color: var(--accent); margin-top: 4px; }
+.dotpop .tip { font-size: 11px; opacity: .8; }
