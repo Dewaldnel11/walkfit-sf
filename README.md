@@ -33,6 +33,16 @@ Sanity check: *going out + working out + cooking at home* gives Duboce Triangle,
 
 **Address walk fit (step 3):** each category scores 100% if the nearest one is ≤5 min away and 0% at ≥20 min. Must-haves weigh 3×, nice-to-haves 1×.
 
+### Design
+
+- **Palette:** "bay teal + fog + one amber". Deep teal marks the next step and the current focus. Amber means your selection and homes. Warm off-white panels sit on a neutral map, and heat runs from pale to deep teal: single hue, lightness-ordered, colour-blind safe. Places use muted category colours, matched by swatches on the activity tiles.
+- **Focus:** each step has one focal point and everything else recedes.
+  - Basemap labels and roads fade back while results are on screen.
+  - In an area, everything outside the triangulated walk area is dimmed with a world-minus-area mask.
+  - Hovering a ranked area lights up its block and pin, and the reverse.
+  - Clicking a place greys out the other types and links places of the same type with a Delaunay mesh, so you can see how the bars, gyms or groceries spread around you.
+- **Memory:** a refresh starts clean. "Last viewed" keeps your last five views in this browser only (localStorage) and restores any of them in one click. Shared links still open the exact view.
+
 ## Data (Overture Maps, release 2026-11-18)
 
 | File | Overture theme | Contents | Size |

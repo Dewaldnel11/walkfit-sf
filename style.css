@@ -1,19 +1,26 @@
 /* Walkfit SF: brutalist and minimal. White, black, greys. Hairlines, a mono for labels, no ornament. */
 :root {
-  --bg: #ffffff;
-  --ink: #000000;
-  --g1: #f3f3f3;   /* hover / fills */
-  --g2: #e2e2e2;   /* hairlines */
-  --g3: #8c8c8c;   /* muted text */
+  /* "Bay teal + fog + one amber": calm, trustworthy, warm. Teal = next step / focus, amber = your selection & homes. */
+  --bg: #FBFAF7;          /* warm paper */
+  --ink: #1C2A2D;         /* teal-tinted ink, 14.2:1 on paper */
+  --g1: #F1F0EB;          /* hover fill */
+  --g2: #DAD8D2;          /* hairlines */
+  --g3: #5E6B6D;          /* muted text, 5.3:1 */
+  --accent: #0E5A5C;      /* deep bay teal, white text 8:1 */
+  --accent-hover: #0A4547;
+  --tint: #E3F0EE;        /* teal tint for selected / hover */
+  --select: #F2A93B;      /* amber: your selection, homes */
+  --select-text: #A4531F;
   --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --panel-w: 384px;
+  --ease-in: cubic-bezier(.2, 0, 0, 1);
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; font: 14px/1.45 var(--sans); color: var(--ink); background: var(--g1); -webkit-font-smoothing: antialiased; }
+html, body { margin: 0; height: 100%; font: 14px/1.45 var(--sans); color: var(--ink); background: #ECECEA; -webkit-font-smoothing: antialiased; }
 a { color: var(--ink); }
 button { font: inherit; color: inherit; }
-:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ---------- full-screen map, floating panel ---------- */
 #map, #map.maplibregl-map { position: fixed; inset: 0; background: #ececec; }
@@ -211,3 +218,115 @@ footer a { color: var(--g3); }
 #view-areas > .view { gap: 14px; }
 .more { font: 500 11px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--g3); }
 .area:hover .more { color: var(--ink); }
+
+/* ---------- last viewed ---------- */
+#recent { position: fixed; top: 12px; right: 56px; z-index: 4; display: flex; flex-direction: column; align-items: flex-end; }
+#recent[hidden] { display: none; }
+#recent-btn { border: 1px solid var(--ink); background: var(--bg); padding: 8px 12px; cursor: pointer; font: 500 11px/1 var(--mono); text-transform: uppercase; letter-spacing: .05em; }
+#recent-btn:hover, #recent-btn[aria-expanded="true"] { background: var(--ink); color: var(--bg); }
+#recent-pop { margin-top: 6px; width: 290px; background: var(--bg); border: 1px solid var(--ink); padding: 6px; }
+#recent-pop[hidden] { display: none; }
+#recent-list { list-style: none; margin: 0 0 4px; padding: 0; }
+#recent-list button { width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--g2); background: none; padding: 9px 8px; cursor: pointer; display: grid; gap: 2px; }
+#recent-list button:hover { background: var(--g1); }
+#recent-list b { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#recent-list small { color: var(--g3); font-size: 12px; }
+#recent-pop .back { margin: 6px 8px 2px; }
+@media (max-width: 900px) { #recent { top: 8px; right: 50px; } #recent-pop { width: min(290px, calc(100vw - 70px)); } }
+
+/* ================= palette & focus pass ================= */
+#panel { border-color: var(--ink); box-shadow: 0 1px 0 rgba(28,42,45,.04), 0 12px 32px -12px rgba(28,42,45,.22); }
+h1 span { color: var(--accent); }
+
+/* steps: current = teal underline + ink label; done = teal number; future = muted */
+.steps { border: 0; border-bottom: 1px solid var(--g2); gap: 0; }
+.steps button, .steps button + button { border: 0; border-bottom: 2px solid transparent; color: var(--g3); background: none; padding: 8px 2px 9px; }
+.steps button:not([aria-current="step"]):hover { background: none; color: var(--ink); }
+.steps button[aria-current="step"] { background: none; color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); }
+.steps button i { color: var(--accent); }
+
+/* primary = the next step, always teal */
+.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; }
+.primary:active:not(:disabled) { background: var(--ink); }
+.primary:not(:disabled) { animation: rise .2s var(--ease-in); }
+@keyframes rise { from { opacity: .4; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+#view-start .primary { position: sticky; bottom: 0; z-index: 2; box-shadow: 0 -10px 14px -6px var(--bg); }
+/* secondary actions are quieter: thin line border, teal on hover */
+.ghost { border-color: var(--g2); color: var(--ink); }
+.ghost:hover { background: var(--tint); border-color: var(--accent); color: var(--accent); }
+.ghost:active { background: var(--accent); color: #fff; }
+.btn:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* chips: selected = teal tint, teal left rule, numbered badge */
+.chips, .chip { border-color: var(--g2) !important; }
+.chips { border-top: 1px solid var(--g2); border-left: 1px solid var(--g2); }
+.chip { box-shadow: inset 0 0 0 0 var(--accent); transition: background .12s, color .12s, box-shadow .12s; }
+.chip .ic { border-color: var(--g3); }
+.chip:hover { background: var(--g1); color: var(--ink); }
+.chip[aria-pressed="true"] { background: var(--tint); color: var(--accent); font-weight: 600; box-shadow: inset 3px 0 0 0 var(--accent); }
+.chip[aria-pressed="true"] .ic { background: var(--accent); border-color: var(--accent); color: #fff; }
+.chip[aria-pressed="true"]:hover { background: var(--tint); }
+.chip:active { background: var(--tint); }
+.chip[aria-disabled="true"] { opacity: .45; }
+.understood { color: var(--g3); }
+.understood.nudge { color: var(--select-text); }
+
+/* areas: active row = tint + teal rule (not black); rows arrive with a short stagger */
+.area.active { background: var(--tint); color: var(--ink); box-shadow: inset 3px 0 0 var(--accent); }
+.area.active .why span, .area.active .match small, .area.active .rank { color: var(--g3); }
+.area.active .bar { background: var(--g2); }
+.area.active .bar i { background: var(--accent); }
+.area:hover, .area.hot { background: var(--g1); }
+.bar i { background: var(--accent); }
+.area:first-child .match b { font-size: 24px; color: var(--accent); }
+.why li { opacity: .78; } .area:hover .why li, .area.active .why li { opacity: 1; }
+.area { animation: arrive .16s var(--ease-in) both; animation-delay: calc(var(--i, 0) * 40ms); }
+@keyframes arrive { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.view:not([hidden]) { animation: fadein .16s var(--ease-in); }
+@keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
+.lead { margin: -4px 0 0; color: var(--g3); font-size: 13px; }
+
+/* detail: spots teal, homes amber; primary next step */
+.spots .num { background: var(--accent); }
+.homes .spots .num { background: var(--select); color: var(--ink); }
+.spots li:hover, .spots li.hot { background: var(--tint); }
+.seg button[aria-checked="true"] { background: var(--accent); color: #fff; }
+.seg.tenure button[aria-checked="true"] { background: var(--g1); color: var(--ink); font-weight: 600; }
+.seg, .seg button + button { border-color: var(--g2); }
+#area-detail [data-checkcell] { background: var(--accent); border-color: var(--accent); color: #fff; }
+#area-detail [data-checkcell]:hover { background: var(--accent-hover); }
+
+/* compare */
+.card.active { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.card:not(.active) { opacity: .72; }
+.card:not(.active):hover { opacity: 1; }
+.cmp td.best { background: var(--tint); color: var(--accent); }
+#q:focus, .field input:focus { box-shadow: inset 0 0 0 1px var(--accent); border-color: var(--accent); }
+#suggest li[aria-selected="true"], #suggest li:hover, .suggest li[aria-selected="true"], .suggest li:hover { background: var(--tint); color: var(--accent); }
+#suggest li[aria-selected="true"] small, #suggest li:hover small, .suggest li[aria-selected="true"] small, .suggest li:hover small { color: var(--g3); }
+
+/* map markers */
+.amk { background: var(--bg); color: var(--ink); border: 1px solid var(--ink); transition: transform .12s, opacity .12s, background .12s; }
+.amk:hover, .amk.hot { background: var(--accent); color: #fff; border-color: var(--accent); transform: scale(1.15); z-index: 2; }
+.amk.on { background: var(--select); color: var(--ink); border-color: var(--ink); }
+.dim-pins .amk:not(.hot):not(.on) { opacity: .55; transform: scale(.85); }
+.mk { opacity: .7; } .mk.on { opacity: 1; }
+#legend .ramp { background: linear-gradient(90deg, #E3F0EE, #A9D3CE, #5FAFA6, #2A8079, #0E4B4C); }
+#recent-btn:hover, #recent-btn[aria-expanded="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+#recent-list button:hover { background: var(--tint); }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* ---------- category colours & dot selection ---------- */
+.chip .sw { margin-left: auto; width: 8px; height: 8px; border-radius: 50%; flex: none; opacity: .9; }
+.dotpop .maplibregl-popup-content { padding: 10px 26px 10px 12px; display: grid; grid-template-columns: 10px auto; column-gap: 8px; align-items: center; }
+.dotpop i { width: 10px; height: 10px; border-radius: 50%; grid-row: span 2; align-self: start; margin-top: 4px; }
+.dotpop b { font-weight: 600; }
+.dotpop small { color: var(--g3); grid-column: 2; }
+.dotpop .maplibregl-popup-close-button { font-size: 16px; padding: 2px 6px; color: var(--g3); }
+#legend-sel { position: fixed; left: 50%; transform: translateX(-50%); bottom: 34px; z-index: 3; background: var(--bg); border: 1px solid var(--ink); padding: 8px 12px; font-size: 13px; display: flex; align-items: center; gap: 8px; box-shadow: 0 8px 24px -10px rgba(28,42,45,.3); }
+#legend-sel[hidden] { display: none; }
+#legend-sel i { width: 10px; height: 10px; border-radius: 50%; }
+#legend-sel .back { margin-left: 6px; }
+@media (max-width: 900px) { #legend-sel { top: 8px; bottom: auto; max-width: calc(100vw - 120px); font-size: 12px; } }

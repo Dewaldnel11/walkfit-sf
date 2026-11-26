@@ -6,9 +6,12 @@
   const WALK_M_PER_MIN = 80;   // 4.8 km/h
   const DETOUR = 1.3;          // street grid vs straight line
   const MAX_LOCS = 5;
-  const COLORS = ["#000", "#000", "#000", "#000", "#000"];
+  const COLORS = ["#1C2A2D", "#4F6D9A", "#A4531F", "#7A6B2E", "#6B4F7A"];
   const LETTERS = ["A", "B", "C", "D", "E"];
-  const HUES = ["#1a8a4a", "#6b8e23", "#c0392b", "#8d5524", "#e67e22", "#b7791f", "#2357d6", "#2e9e5b", "#16a2b8", "#d6452f", "#7b3fc4", "#34495e"];
+  // muted category colours (calm, distinguishable); also used as swatches on the activity tiles
+  const CAT_COLOR = { grocery: "#5E9A6A", corner: "#A39A4A", pharmacy: "#C0605A", coffee: "#957055", food: "#D4874E", bar: "#8E6BA8",
+    gym: "#4F7FB0", park: "#7AA35F", laundry: "#6F98A8", clinic: "#B86A8A", school: "#C9A23A", transit: "#5C6670" };
+  const HUES = ["#5E9A6A", "#A39A4A", "#C0605A", "#957055", "#D4874E", "#8E6BA8", "#4F7FB0", "#7AA35F", "#6F98A8", "#B86A8A", "#C9A23A", "#5C6670"];
   const DEFAULT_W = { grocery: 2, pharmacy: 2, coffee: 1, food: 1, gym: 1, park: 1, laundry: 1, clinic: 1, transit: 1, corner: 1, bar: 0, school: 0 };
   const DEMOS = [
     { lat: 37.75962, lon: -122.42702, label: "Mission Dolores" },
@@ -151,11 +154,11 @@
       const [icon, text] = ACTIVITY[id];
       const hue = HUES[CATS.findIndex((c) => c.id === id) % HUES.length];
       return `<button class="chip" data-pick="${id}" aria-pressed="${on}" ${full ? 'aria-disabled="true"' : ""}>
-        <span class="ic">${on ? state.picks.indexOf(id) + 1 : ""}</span>${text}</button>`;
+        <span class="ic">${on ? state.picks.indexOf(id) + 1 : ""}</span>${text}<i class="sw" style="background:${CAT_COLOR[id]}"></i></button>`;
     }).join("");
     $("#go-areas").disabled = !state.picks.length;
     $("#go-areas").textContent = state.picks.length ? `Show my top 10 areas` : "Pick at least one";
-    $("#understood").textContent = state.picks.length ? `${state.picks.length} of ${MAX_PICKS} picked` : "";
+    $("#understood").textContent = state.picks.length ? (state.picks.length < MAX_PICKS ? `${state.picks.length} of ${MAX_PICKS} · next: see your 10 best areas ↓` : "Next: see your 10 best areas ↓") : "";
   }
   function togglePick(id) {
     const i = state.picks.indexOf(id);
@@ -213,10 +216,11 @@
     $("#area-detail").hidden = !state.detail;
     if (state.detail) { renderDetail(); return; }
     $("#for-picks").innerHTML = state.picks.length ? `Best for <b>${pickLabel(state.picks)}</b>` : "Pick what matters first.";
+    $("#areas-lead").textContent = "Click an area to see what's within a 10-minute walk.";
     ranked = rankAreas();
     $("#areas").innerHTML = ranked.map((r, n) => {
       const cell = AR.cells[r.k];
-      return `<li class="area ${state.focus === n ? "active" : ""}" data-area="${n}">
+      return `<li class="area ${state.focus === n ? "active" : ""}" data-area="${n}" data-k="${r.k}" style="--i:${n}">
         <div class="area-h"><span class="rank">${n + 1}</span><b>${esc(AR.hoods[r.h])}</b><span class="match"><b>${r.s}</b><small>/ 100</small></span></div>
         <div class="bar"><i style="width:${r.s}%"></i></div>
         <ul class="why">${state.picks.map((id) => reason(cell, id)).join("")}</ul>
@@ -270,7 +274,7 @@
     if (d.mode === "interests") {
       detailItems = spotsFor(cell);
       body = `<p class="lbl">Top spots within a 10-min walk</p>
-        <ol class="spots">${detailItems.map((p, n) => `<li data-spot="${n}"><span class="num">${n + 1}</span><span class="sn"><b>${esc(p.name)}</b><small>${esc(p.kind)}</small></span><span class="min">${fmtMin(walkMin(p.d))}</span></li>`).join("") || "<li class='none'>Nothing found nearby.</li>"}</ol>`;
+        <ol class="spots">${detailItems.map((p, n) => `<li data-spot="${n}"><span class="num" style="background:${CAT_COLOR[CATS[P.p[p.i]].id]}">${n + 1}</span><span class="sn"><b>${esc(p.name)}</b><small>${esc(p.kind)}</small></span><span class="min">${fmtMin(walkMin(p.d))}</span></li>`).join("") || "<li class='none'>Nothing found nearby.</li>"}</ol>`;
     } else {
       detailItems = homesFor(cell, d.tenure);
       body = `<div class="seg tenure" role="radiogroup" aria-label="Rent or buy">
@@ -281,13 +285,14 @@
           <span class="min">${fmtMin(walkMin(p.d))}${p.web ? `<a href="${esc(p.web)}" target="_blank" rel="noopener" class="web">Site ↗</a>` : ""}</span></li>`).join("") || "<li class='none'>No buildings listed in Overture here. Try the links above.</li>"}</ol>
         <p class="hint">Live listings come from the sites above. Buildings and offices come from Overture Maps places.</p>`;
     }
+    $("#area-detail").classList.toggle("homes", d.mode === "homes");
     $("#area-detail").innerHTML = `<button class="back" data-back>← Top areas</button>
       <div class="area-h"><b>${esc(hood)}</b><span class="match"><b>${s}</b><small>/ 100</small></span></div>
       <div class="bar"><i style="width:${s}%"></i></div>
       <div class="seg mode" role="radiogroup" aria-label="Show">
         <button role="radio" data-mode="interests" aria-checked="${d.mode === "interests"}">Your interests</button><button role="radio" data-mode="homes" aria-checked="${d.mode === "homes"}">Homes</button></div>
       ${body}
-      <button class="ghost" data-checkcell="${d.k}">Compare specific addresses here →</button>`;
+      <button class="primary" data-checkcell="${d.k}">Next: compare specific addresses here →</button>`;
   }
   function openDetail(k) {
     if (state.view !== "areas") state.view = "areas";
@@ -383,10 +388,93 @@
       // boundary = edges used by exactly one kept triangle
       const edges = [];
       edgeCount.forEach((c, k) => { if (c === 1) { const [u, v] = k.split("_").map(Number); edges.push([pts[u], pts[v]]); } });
-      out = { tris, edges: [{ type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates: edges } }] };
+      out = { tris, edges: [{ type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates: edges } }], ring: outerRing(edges) };
     }
     walkCache.set(key, out);
     return out;
+  }
+
+  // chain boundary edges into closed loops and keep the longest (the outer edge of the walk area)
+  function outerRing(edges) {
+    const key = (p) => p[0].toFixed(6) + "," + p[1].toFixed(6), adj = new Map();
+    edges.forEach(([u, v]) => { [[u, v], [v, u]].forEach(([p, q]) => { const k = key(p); if (!adj.has(k)) adj.set(k, []); adj.get(k).push(q); }); });
+    const used = new Set(), ek = (p, q) => key(p) + "|" + key(q);
+    let best = null;
+    for (const [u, v] of edges) {
+      if (used.has(ek(u, v))) continue;
+      const ring = [u]; let prev = u, cur = v; used.add(ek(u, v)); used.add(ek(v, u));
+      for (let guard = 0; guard < 20000 && key(cur) !== key(u); guard++) {
+        ring.push(cur);
+        const next = (adj.get(key(cur)) || []).find((q) => !used.has(ek(cur, q)));
+        if (!next) break;
+        used.add(ek(cur, next)); used.add(ek(next, cur)); prev = cur; cur = next;
+      }
+      if (key(cur) === key(u) && (!best || ring.length > best.length)) best = ring;
+    }
+    return best ? [...best, best[0]] : null;
+  }
+  function maskFor(ring) {
+    if (!ring) return EMPTY;
+    const world = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]];
+    return { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [world, ring.slice().reverse()] } }] };
+  }
+  // fade basemap labels and roads back while results are on screen
+  let quietOn = null; const quietOrig = new Map();
+  function quietBase(on) {
+    if (quietOn === on) return; quietOn = on;
+    for (const l of map.getStyle().layers) {
+      if (l.source !== "openmaptiles") continue;
+      const prop = l.type === "symbol" ? "text-opacity" : l.type === "line" && /road|highway|bridge|tunnel|rail|path/.test(l.id) ? "line-opacity" : null;
+      if (!prop) continue;
+      const k = l.id + "|" + prop;
+      if (!quietOrig.has(k)) quietOrig.set(k, map.getPaintProperty(l.id, prop) ?? 1);
+      try {
+        map.setPaintProperty(l.id, prop + "-transition", { duration: 400 });
+        map.setPaintProperty(l.id, prop, on ? (prop === "text-opacity" ? 0.55 : 0.6) : quietOrig.get(k));
+      } catch {}
+    }
+  }
+
+  // ---------- dot selection: grey out other types, link same-type places with a Delaunay mesh ----------
+  const dotFeature = (cat, ni, x, y, d) => ({ type: "Feature", properties: { cat, c: CAT_COLOR[CATS[cat].id], name: P.names[ni], label: CATS[cat].label, mins: Math.round(walkMin(d)) }, geometry: { type: "Point", coordinates: [x, y] } });
+  let selCat = null, selPopup = null;
+  const LINK_MAX_M = 450;
+  function selectDot(f) {
+    const p = f.properties, cat = +p.cat, [x, y] = f.geometry.coordinates;
+    selPopup && selPopup.remove();
+    const where = state.view === "compare" ? `from ${LETTERS[state.active]}` : "from the block center";
+    selPopup = new maplibregl.Popup({ closeButton: true, offset: 10, className: "dotpop" }).setLngLat([x, y])
+      .setHTML(`<i style="background:${esc(p.c)}"></i><b>${esc(p.name)}</b><small>${esc(p.label)} · ${p.mins < 1 ? "<1" : p.mins} min walk ${where}</small>`).addTo(map);
+    selPopup.on("close", () => { if (selPopup && !selPopup._wfSwap) clearSel(); });
+    if (cat < 0) return;  // homes: popup only
+    selCat = cat;
+    // all visible places of the same type, from both layers
+    const pts = [];
+    for (const src of ["dots", "spots"]) (map.getSource(src)._data.features || []).forEach((g) => { if (+g.properties.cat === cat) pts.push(g.geometry.coordinates); });
+    const kx = 111320 * Math.cos(y * rad), ky = 110574, lines = [];
+    if (pts.length >= 2 && typeof d3 !== "undefined") {
+      const del = d3.Delaunay.from(pts), t = del.triangles, seen = new Set();
+      for (let n = 0; n < t.length; n++) {
+        const i = t[n], j = t[n % 3 === 2 ? n - 2 : n + 1], k = i < j ? i + "_" + j : j + "_" + i;
+        if (seen.has(k)) continue; seen.add(k);
+        if (Math.hypot((pts[i][0] - pts[j][0]) * kx, (pts[i][1] - pts[j][1]) * ky) <= LINK_MAX_M) lines.push([pts[i], pts[j]]);
+      }
+    }
+    map.getSource("links").setData({ type: "FeatureCollection", features: [{ type: "Feature", properties: { c: p.c }, geometry: { type: "MultiLineString", coordinates: lines } }] });
+    const fade = ["case", ["==", ["get", "cat"], cat], 1, 0.12];
+    map.setPaintProperty("dots", "circle-opacity", fade); map.setPaintProperty("dots", "circle-stroke-opacity", fade);
+    map.setPaintProperty("spots", "circle-opacity", fade); map.setPaintProperty("spots", "circle-stroke-opacity", fade); map.setPaintProperty("spot-num", "text-opacity", fade);
+    $("#legend-sel").innerHTML = `<i style="background:${esc(p.c)}"></i>${pts.length} ${esc(NOUN[CATS[cat].id] || p.label)} here, linked to their neighbours <button class="back" data-clearsel>Clear</button>`;
+    $("#legend-sel").hidden = false;
+  }
+  function clearSel() {
+    if (!mapReady) return;
+    selCat = null;
+    if (selPopup) { selPopup._wfSwap = true; selPopup.remove(); selPopup = null; }
+    map.getSource("links").setData(EMPTY);
+    for (const [l, props] of [["dots", ["circle-opacity", "circle-stroke-opacity"]], ["spots", ["circle-opacity", "circle-stroke-opacity"]], ["spot-num", ["text-opacity"]]])
+      props.forEach((pr) => map.setPaintProperty(l, pr, 1));
+    $("#legend-sel").hidden = true;
   }
 
   // ---------- map ----------
@@ -395,6 +483,9 @@
     if (!mapReady) return;
     const cmp = state.view === "compare", ar = state.view === "areas";
     const heat = ar || (state.view === "start" && state.picks.length > 0); // live preview while picking
+    quietBase(ar || cmp);
+    clearSel();
+    map.getSource("mask").setData(EMPTY);
     areaMarkers.forEach((m) => m.remove()); areaMarkers = [];
     map.setLayoutProperty("cells", "visibility", heat ? "visible" : "none");
     const lg = $("#legend");
@@ -406,6 +497,7 @@
       areaMarkers = !ar || state.detail ? [] : ranked.map((r, n) => {
         const el = document.createElement("div");
         el.className = "amk" + (state.focus === n ? " on" : "");
+        el.dataset.k = r.k;
         el.textContent = n + 1; el.title = AR.hoods[r.h];
         el.addEventListener("click", (e) => { e.stopPropagation(); openDetail(r.k); });
         const c = AR.cells[r.k];
@@ -422,8 +514,16 @@
         const cell = AR.cells[state.detail.k], wa = walkArea({ lat: cell.lat, lon: cell.lon });
         map.getSource("walk").setData({ type: "FeatureCollection", features: wa.tris });
         map.getSource("walk-edge").setData({ type: "FeatureCollection", features: wa.edges });
+        map.getSource("mask").setData(maskFor(wa.ring));
+        const homes = state.detail.mode === "homes";
         map.getSource("spots").setData({ type: "FeatureCollection", features: detailItems.map((p, n) => ({ type: "Feature",
-          properties: { n: String(n + 1), name: p.name, label: p.kind, home: state.detail.mode === "homes" ? 1 : 0 }, geometry: { type: "Point", coordinates: [p.x, p.y] } })) });
+          properties: { n: String(n + 1), name: p.name, label: p.kind, home: homes ? 1 : 0, cat: homes ? -1 : P.p[p.i], c: homes ? "#F2A93B" : CAT_COLOR[CATS[P.p[p.i]].id], mins: Math.round(walkMin(p.d)) },
+          geometry: { type: "Point", coordinates: [p.x, p.y] } })) });
+        if (!homes) {
+          const ids = state.picks.length ? state.picks : ["grocery", "coffee", "park"];
+          const near = within(cell.lat, cell.lon, radiusM(10), P.p, 4, (i) => [P.p[i + 1] / 1e5, P.p[i + 2] / 1e5]).filter((p) => ids.includes(CATS[P.p[p.i]].id));
+          map.getSource("dots").setData({ type: "FeatureCollection", features: near.map((p) => dotFeature(P.p[p.i], P.p[p.i + 3], p.x, p.y, p.d)) });
+        }
         const el = document.createElement("div"); el.className = "mk on"; el.textContent = "●"; el.title = "Block center";
         markers = [new maplibregl.Marker({ element: el }).setLngLat([cell.lon, cell.lat]).addTo(map)];
       } else { map.getSource("walk").setData(EMPTY); map.getSource("walk-edge").setData(EMPTY); }
@@ -441,8 +541,9 @@
     const wa = act ? walkArea(act) : { tris: [], edges: [] };
     map.getSource("walk").setData({ type: "FeatureCollection", features: wa.tris });
     map.getSource("walk-edge").setData({ type: "FeatureCollection", features: wa.edges });
+    map.getSource("mask").setData(maskFor(wa.ring));
     const dots = [];
-    if (act) analyze(act).forEach((c, i) => { if (state.w[CATS[i].id]) c.inside.forEach(([lon, lat, cat, ni]) => dots.push({ type: "Feature", properties: { name: P.names[ni], label: CATS[cat].label }, geometry: { type: "Point", coordinates: [lon, lat] } })); });
+    if (act) analyze(act).forEach((c, i) => { if (state.w[CATS[i].id]) c.inside.forEach(([lon, lat, cat, ni]) => dots.push(dotFeature(cat, ni, lon, lat, dist(act.lat, act.lon, lat, lon)))); });
     map.getSource("dots").setData({ type: "FeatureCollection", features: dots });
   }
 
@@ -514,13 +615,15 @@
     map.once("style.load", () => {
       mapReady = true;
       map.addLayer({ id: "buildings-3d", type: "fill-extrusion", source: "openmaptiles", "source-layer": "building", minzoom: 13,
-        paint: { "fill-extrusion-color": "#d4d4d4", "fill-extrusion-height": ["coalesce", ["get", "render_height"], 8],
+        paint: { "fill-extrusion-color": "#dcdcd8", "fill-extrusion-height": ["coalesce", ["get", "render_height"], 8],
           "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0], "fill-extrusion-opacity": 0.9 } }, firstSymbolLayer());
-      map.addSource("cells", { type: "geojson", data: EMPTY });
+      map.addSource("mask", { type: "geojson", data: EMPTY });
+      map.addLayer({ id: "mask", type: "fill", source: "mask", paint: { "fill-color": "#1C2A2D", "fill-opacity": 0.16, "fill-opacity-transition": { duration: 450 } } }, firstSymbolLayer());
+      map.addSource("cells", { type: "geojson", data: EMPTY, promoteId: "k" });
       // greyscale columns: darker and taller = better match; the selected block is white
       map.addLayer({ id: "cells", type: "fill-extrusion", source: "cells", paint: {
-        "fill-extrusion-color": ["case", ["==", ["get", "f"], 1], "#ffffff",
-          ["interpolate", ["linear"], ["get", "s"], 0, "#efefef", 50, "#c4c4c4", 75, "#7a7a7a", 90, "#3a3a3a", 98, "#0a0a0a"]],
+        "fill-extrusion-color": ["case", ["==", ["get", "f"], 1], "#F2A93B", ["boolean", ["feature-state", "hover"], false], "#F2A93B",
+          ["interpolate", ["linear"], ["get", "s"], 0, "#E3F0EE", 50, "#A9D3CE", 75, "#5FAFA6", 90, "#2A8079", 98, "#0E4B4C"]],
         "fill-extrusion-height": ["+", 6, ["*", 650, ["^", ["/", ["get", "s"], 100], 4]]],
         "fill-extrusion-base": 0,
         // blocks fade out as you zoom in, so streets and spots take over
@@ -529,33 +632,44 @@
         if (state.view === "compare" || map.getZoom() >= 15) return;
         openDetail(e.features[0].properties.k);
       });
-      map.on("mouseenter", "cells", () => { if (state.view !== "compare") map.getCanvas().style.cursor = "pointer"; });
-      map.on("mouseleave", "cells", () => (map.getCanvas().style.cursor = ""));
+      map.on("mousemove", "cells", (e) => {
+        if (state.view === "compare" || map.getZoom() >= 15) return;
+        map.getCanvas().style.cursor = "pointer";
+        const k = e.features[0].properties.k; setHover(k);
+        const li = document.querySelector(`.area[data-k="${k}"]`); li && li.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      });
+      map.on("mouseleave", "cells", () => { map.getCanvas().style.cursor = ""; setHover(null); });
       map.addSource("walk", { type: "geojson", data: EMPTY });
       map.addSource("walk-edge", { type: "geojson", data: EMPTY });
       map.addSource("dots", { type: "geojson", data: EMPTY });
-      map.addLayer({ id: "walk", type: "fill", source: "walk", paint: { "fill-color": "#000", "fill-opacity": 0.07, "fill-antialias": false } });
-      map.addLayer({ id: "walk-mesh", type: "line", source: "walk", minzoom: 15, paint: { "line-color": "#000", "line-opacity": 0.08, "line-width": 0.5 } });
-      map.addLayer({ id: "walk-edge", type: "line", source: "walk-edge", paint: { "line-color": "#000", "line-width": 1.5 } });
-      map.addLayer({ id: "dots", type: "circle", source: "dots", paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, 2, 16, 4.5], "circle-color": "#000", "circle-stroke-color": "#fff", "circle-stroke-width": 1 } });
+      map.addLayer({ id: "walk", type: "fill", source: "walk", paint: { "fill-color": "#0E5A5C", "fill-opacity": 0.08, "fill-antialias": false } });
+      map.addLayer({ id: "walk-mesh", type: "line", source: "walk", minzoom: 15, paint: { "line-color": "#0E5A5C", "line-opacity": 0.10, "line-width": 0.5 } });
+      map.addLayer({ id: "walk-edge", type: "line", source: "walk-edge", paint: { "line-color": "#0E5A5C", "line-width": 1.5 } });
+      map.addSource("links", { type: "geojson", data: EMPTY });
+      map.addLayer({ id: "links", type: "line", source: "links", paint: { "line-color": ["get", "c"], "line-width": 1.4, "line-opacity": 0.75 } });
+      map.addLayer({ id: "dots", type: "circle", source: "dots", paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, 2.5, 16, 5.5], "circle-color": ["get", "c"], "circle-stroke-color": "#fff", "circle-stroke-width": 1,
+        "circle-opacity-transition": { duration: 250 }, "circle-stroke-opacity-transition": { duration: 250 } } });
       map.addSource("spots", { type: "geojson", data: EMPTY });
-      map.addLayer({ id: "spots", type: "circle", source: "spots", paint: { "circle-radius": 9, "circle-color": ["case", ["==", ["get", "home"], 1], "#fff", "#000"], "circle-stroke-color": "#000", "circle-stroke-width": 1.5 } });
+      map.addLayer({ id: "spots", type: "circle", source: "spots", paint: { "circle-radius": 9, "circle-color": ["get", "c"], "circle-opacity-transition": { duration: 250 },
+        "circle-stroke-color": ["case", ["==", ["get", "home"], 1], "#1C2A2D", "#FFFFFF"], "circle-stroke-width": 1.5 } });
       map.addLayer({ id: "spot-num", type: "symbol", source: "spots", layout: { "text-field": ["get", "n"], "text-size": 10, "text-font": ["Noto Sans Regular"], "text-allow-overlap": true },
-        paint: { "text-color": ["case", ["==", ["get", "home"], 1], "#000", "#fff"] } });
+        paint: { "text-color": ["case", ["==", ["get", "home"], 1], "#1C2A2D", "#FFFFFF"] } });
       map.on("click", "spots", (e) => {
         const f = e.features[0];
-        new maplibregl.Popup({ closeButton: false }).setLngLat(f.geometry.coordinates).setHTML(`<b>${esc(f.properties.name)}</b><br><small>${esc(f.properties.label)}</small>`).addTo(map);
+        e.originalEvent._wfHandled = true;
+        selectDot(f);
         const li = document.querySelector(`[data-spot="${+f.properties.n - 1}"]`); li && li.scrollIntoView({ block: "nearest", behavior: "smooth" });
       });
-      map.on("click", "dots", (e) => {
-        const f = e.features[0];
-        new maplibregl.Popup({ closeButton: false }).setLngLat(f.geometry.coordinates).setHTML(`<b>${esc(f.properties.name)}</b><br><small>${esc(f.properties.label)}</small>`).addTo(map);
-      });
+      map.on("click", "dots", (e) => { if (e.originalEvent._wfHandled) return; e.originalEvent._wfHandled = true; selectDot(e.features[0]); });
+      map.on("mouseenter", "spots", () => (map.getCanvas().style.cursor = "pointer"));
+      map.on("mouseleave", "spots", () => (map.getCanvas().style.cursor = ""));
       map.on("mouseenter", "dots", () => (map.getCanvas().style.cursor = "pointer"));
       map.on("mouseleave", "dots", () => (map.getCanvas().style.cursor = ""));
       map.on("click", (e) => {
+        if (e.originalEvent._wfHandled) return;
+        if (selCat != null || selPopup) { clearSel(); return; }   // first click on empty map just clears a selection
         if (state.view !== "compare") return;
-        if (map.queryRenderedFeatures(e.point, { layers: ["dots"] }).length) return;
+        if (map.queryRenderedFeatures(e.point, { layers: ["dots", "spots"] }).length) return;
         addLoc(e.lngLat.lat, e.lngLat.lng, null);
       });
       render();
@@ -759,6 +873,51 @@
     const l = state.locs.map((x) => `${x.lat.toFixed(5)},${x.lon.toFixed(5)},${encodeURIComponent(x.label)}`).join(";");
     const dd = state.view === "areas" && state.detail ? `&d=${state.detail.k},${state.detail.mode},${state.detail.tenure}` : "";
     history.replaceState(null, "", `#v=${state.view}${state.picks.length ? "&p=" + state.picks.join(",") : ""}${dd}&t=${state.t}&w=${w}${l ? "&l=" + l : ""}`);
+    clearTimeout(saveTimer); saveTimer = setTimeout(saveRecent, 900);
+  }
+
+  // ---------- "Last viewed": recent views kept in this browser only ----------
+  // A refresh starts clean; shared links still open their view. Recent views live in
+  // localStorage (per browser, never sent anywhere) and can be restored in one click.
+  const RECENT_KEY = "walkfit.recent.v1", MAX_RECENT = 5;
+  let saveTimer;
+  function loadRecent() { try { return JSON.parse(localStorage.getItem(RECENT_KEY)) || []; } catch { return []; } }
+  function storeRecent(list) { try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch {} }
+  function summarize() {
+    const picks = state.picks.length ? pickLabel(state.picks) : "";
+    if (state.view === "compare" && state.locs.length) return { title: state.locs.map((l) => l.label.replace(/ \(.*\)$/, "")).join(" · "), sub: `Compare · ${state.t} min walk` };
+    if (state.view === "areas" && state.detail && AR) {
+      const hood = AR.hoods[AR.cells[state.detail.k].h];
+      return { title: hood, sub: state.detail.mode === "homes" ? `Homes · ${state.detail.tenure === "buy" ? "buy" : "rent"}` : `Top spots · ${picks}` };
+    }
+    if (state.view === "areas" && state.picks.length) return { title: "Top 10 areas", sub: picks };
+    return null;
+  }
+  function saveRecent() {
+    const s = summarize();
+    if (!s) return;
+    const list = loadRecent().filter((r) => r.title + r.sub !== s.title + s.sub);
+    list.unshift({ ...s, hash: location.hash, at: Date.now() });
+    storeRecent(list.slice(0, MAX_RECENT));
+    renderRecent();
+  }
+  const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
+  function renderRecent() {
+    const list = loadRecent(), box = $("#recent");
+    box.hidden = !list.length;
+    $("#recent-btn").textContent = `Last viewed (${list.length})`;
+    $("#recent-list").innerHTML = list.map((r, i) => `<li><button data-recent="${i}"><b>${esc(r.title)}</b><small>${esc(r.sub)} · ${ago(r.at)}</small></button></li>`).join("");
+  }
+  function restoreRecent(i) {
+    const r = loadRecent()[i];
+    if (!r) return;
+    Object.assign(state, { view: "start", picks: [], t: 10, w: { ...DEFAULT_W }, locs: [], active: 0, focus: null, detail: null });
+    history.replaceState(null, "", r.hash);
+    readHash(); syncSeg(); renderPrios();
+    $("#recent-pop").hidden = true; $("#recent-btn").setAttribute("aria-expanded", "false");
+    render();
+    if (state.view === "areas" && state.detail) { const c = AR.cells[state.detail.k]; map && map.easeTo({ center: [c.lon, c.lat], zoom: 15.2, padding: pad(), duration: 900 }); }
+    else camera(state.view);
   }
   function readHash() {
     const h = new URLSearchParams(location.hash.slice(1));
@@ -791,7 +950,20 @@
     if (view === "start" && !state.picks.length) $("#understood").textContent = "Pick at least one activity first ↑";
     $("#panel").scrollTop = 0;
   }
+  let hoverK = null;
+  function setHover(k) {
+    if (!mapReady || hoverK === k) return;
+    if (hoverK != null) map.setFeatureState({ source: "cells", id: hoverK }, { hover: false });
+    hoverK = k;
+    if (k != null) map.setFeatureState({ source: "cells", id: k }, { hover: true });
+    document.querySelectorAll(".amk").forEach((el) => el.classList.toggle("hot", k != null && +el.dataset.k === k));
+    document.body.classList.toggle("dim-pins", k != null && state.view === "areas" && !state.detail);
+    document.querySelectorAll(".area").forEach((el) => el.classList.toggle("hot", k != null && +el.dataset.k === k));
+  }
   function bind() {
+    $("#legend-sel").addEventListener("click", (e) => { if (e.target.closest("[data-clearsel]")) clearSel(); });
+    $("#areas").addEventListener("mouseover", (e) => { const li = e.target.closest(".area"); setHover(li ? +li.dataset.k : null); });
+    $("#areas").addEventListener("mouseleave", () => setHover(null));
     document.addEventListener("click", (e) => {
       const g = e.target.closest("[data-go]");
       if (g) { e.preventDefault(); go(g.dataset.go); }
@@ -827,6 +999,10 @@
         navigator.clipboard?.writeText(location.href).then(() => (e.target.textContent = "Link copied ✓"), () => prompt("Copy this link:", location.href));
       }
     });
+    $("#recent-btn").addEventListener("click", () => { const p = $("#recent-pop"); p.hidden = !p.hidden; $("#recent-btn").setAttribute("aria-expanded", String(!p.hidden)); });
+    $("#recent-list").addEventListener("click", (e) => { const b = e.target.closest("[data-recent]"); if (b) restoreRecent(+b.dataset.recent); });
+    $("#recent-clear").addEventListener("click", () => { storeRecent([]); renderRecent(); $("#recent-pop").hidden = true; });
+    document.addEventListener("click", (e) => { if (!e.target.closest("#recent")) $("#recent-pop").hidden = true; });
     attachSearch($("#q"), $("#suggest"), (lat, lon, lbl) => { addLoc(lat, lon, lbl); $("#q").value = ""; });
     $("#open-addr").addEventListener("click", openSheet);
     $("#close-addr").addEventListener("click", closeSheet);
@@ -844,7 +1020,10 @@
     CATS = P.cats;
     CATS.forEach((c) => (c.icon = ""));  // typographic UI: no emoji
     $("#rel").textContent = P.release;
-    readHash(); syncSeg(); renderPrios(); bind();
+    // a refresh starts clean (the view is still in "Last viewed"); an opened link restores its view
+    const nav = performance.getEntriesByType && performance.getEntriesByType("navigation")[0];
+    if (nav && nav.type === "reload") history.replaceState(null, "", location.pathname + location.search);
+    readHash(); syncSeg(); renderPrios(); bind(); renderRecent();
     if (typeof maplibregl !== "undefined") initMap(); else render();
     render();
     try {

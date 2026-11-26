@@ -14,6 +14,14 @@
 <body>
   <div id="map" aria-label="Map of San Francisco"></div>
   <div id="legend" hidden></div>
+  <div id="legend-sel" hidden></div>
+  <div id="recent" hidden>
+    <button id="recent-btn" aria-expanded="false" aria-controls="recent-pop">Last viewed</button>
+    <div id="recent-pop" hidden>
+      <ul id="recent-list"></ul>
+      <button id="recent-clear" class="back">Clear history</button>
+    </div>
+  </div>
 
   <aside id="panel">
     <header>
@@ -28,7 +36,7 @@
     <!-- Step 1: priorities -->
     <section id="view-start" class="view">
       <h2>What do you do most, day to day?</h2>
-      <p class="sub">Pick up to three. We'll find the San Francisco neighborhoods where they're all a short walk away.</p>
+      <p class="sub">Choose up to three. The map lights up as you do, showing where they're all a short walk away.</p>
       <div id="chips" class="chips" role="group" aria-label="Activities"></div>
       <p id="understood" class="understood" aria-live="polite"></p>
       <button id="go-areas" class="primary" disabled>Show my top 10 areas</button>
@@ -42,6 +50,7 @@
         <span id="for-picks"></span>
         <a href="#" data-go="start">Change</a>
       </div>
+      <p id="areas-lead" class="lead"></p>
       <ol id="areas" class="areas"></ol>
       <details class="how">
         <summary>How areas are ranked</summary>
