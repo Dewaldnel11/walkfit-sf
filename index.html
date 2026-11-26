@@ -6,6 +6,9 @@
   <title>Walkfit SF: find where to live by what you walk to</title>
   <meta name="description" content="Moving to San Francisco? Tell us what you do day to day and get the 10 neighborhoods that fit, then compare specific addresses. Built on Overture Maps open data.">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -29,7 +32,7 @@
       <div id="chips" class="chips" role="group" aria-label="Activities"></div>
       <p id="understood" class="understood" aria-live="polite"></p>
       <button id="go-areas" class="primary" disabled>Show my top 10 areas</button>
-      <p class="hint">Already have addresses? <a href="#" data-go="compare">Compare them directly</a>.</p>
+      <button id="open-addr" class="ghost">I already have addresses</button>
     </section>
 
     <!-- Step 2: ranked areas -->
@@ -77,6 +80,16 @@
 
       <div id="results" aria-live="polite"></div>
     </section>
+
+    <!-- slides up over step 1 -->
+    <div id="addr-sheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <div class="sheet-h"><h2 id="sheet-title">Your addresses</h2><button id="close-addr" class="x" aria-label="Close">×</button></div>
+      <p class="sub">Add the places you're considering. One is enough to start; compare up to five. Street names work too, e.g. "Turk St".</p>
+      <p id="sheet-load" class="hint">Loading San Francisco addresses…</p>
+      <div id="addr-fields"></div>
+      <button id="add-field" class="ghost small">+ Add another</button>
+      <button id="addr-go" class="primary" disabled>Add at least one address</button>
+    </div>
 
     <footer>
       Walking times are estimates: straight-line distance × 1.3 at 4.8 km/h.

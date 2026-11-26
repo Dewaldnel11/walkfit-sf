@@ -5,9 +5,9 @@
 
   const WALK_M_PER_MIN = 80;   // 4.8 km/h
   const DETOUR = 1.3;          // street grid vs straight line
-  const MAX_LOCS = 3;
-  const COLORS = ["#2357d6", "#d6452f", "#7b3fc4"];
-  const LETTERS = ["A", "B", "C"];
+  const MAX_LOCS = 5;
+  const COLORS = ["#c8102e", "#141414", "#7a7268", "#8e0b1f", "#3d3a36"];
+  const LETTERS = ["A", "B", "C", "D", "E"];
   const HUES = ["#1a8a4a", "#6b8e23", "#c0392b", "#8d5524", "#e67e22", "#b7791f", "#2357d6", "#2e9e5b", "#16a2b8", "#d6452f", "#7b3fc4", "#34495e"];
   const DEFAULT_W = { grocery: 2, pharmacy: 2, coffee: 1, food: 1, gym: 1, park: 1, laundry: 1, clinic: 1, transit: 1, corner: 1, bar: 0, school: 0 };
   const DEMOS = [
@@ -144,14 +144,14 @@
 
   // ---------- step 1: priorities ----------
   const catById = (id) => CATS.find((c) => c.id === id);
-  const pickLabel = (ids) => ids.map((id) => `${ACTIVITY[id][0]} ${ACTIVITY[id][1]}`).join(" · ");
+  const pickLabel = (ids) => ids.map((id) => ACTIVITY[id][1]).join(" · ");
   function renderStart() {
     $("#chips").innerHTML = ORDER.filter(catById).map((id) => {
       const on = state.picks.includes(id), full = !on && state.picks.length >= MAX_PICKS;
       const [icon, text] = ACTIVITY[id];
       const hue = HUES[CATS.findIndex((c) => c.id === id) % HUES.length];
-      return `<button class="chip" style="--hue:${hue}" data-pick="${id}" aria-pressed="${on}" ${full ? 'aria-disabled="true"' : ""}>
-        <span class="ic">${on ? `<b>${state.picks.indexOf(id) + 1}</b>` : icon}</span>${text}</button>`;
+      return `<button class="chip" data-pick="${id}" aria-pressed="${on}" ${full ? 'aria-disabled="true"' : ""}>
+        <span class="ic">${on ? state.picks.indexOf(id) + 1 : ""}</span>${text}</button>`;
     }).join("");
     $("#go-areas").disabled = !state.picks.length;
     $("#go-areas").textContent = state.picks.length ? `Show my top 10 areas` : "Pick at least one";
@@ -214,15 +214,15 @@
     $("#areas").innerHTML = ranked.map((r, n) => {
       const cell = AR.cells[r.k];
       return `<li class="area ${state.focus === n ? "active" : ""}" data-area="${n}">
-        <div class="area-h"><span class="rank" style="background:${heatColor(r.s)};color:${r.s >= 70 ? "#1c1f24" : "#fff"}">${n + 1}</span><b>${esc(AR.hoods[r.h])}</b><span class="match"><b>${r.s}</b><small>/ 100</small></span></div>
-        <div class="bar"><i style="width:${r.s}%;background:linear-gradient(90deg,#8f7fd1,${heatColor(r.s)})"></i></div>
+        <div class="area-h"><span class="rank">${n + 1}</span><b>${esc(AR.hoods[r.h])}</b><span class="match"><b>${r.s}</b><small>/ 100</small></span></div>
+        <div class="bar"><i style="width:${r.s}%"></i></div>
         <ul class="why">${state.picks.map((id) => reason(cell, id)).join("")}</ul>
         <button class="btn" data-check="${n}">Check addresses here →</button>
       </li>`;
     }).join("");
   }
   function heatColor(s) {
-    const stops = [[0, [220, 216, 232]], [40, [143, 127, 209]], [62, [42, 157, 143]], [80, [94, 201, 98]], [95, [253, 231, 37]]];
+    const stops = [[0, [233, 226, 214]], [45, [226, 179, 166]], [70, [217, 96, 79]], [85, [200, 16, 46]], [97, [110, 6, 23]]];
     let i = 0; while (i < stops.length - 2 && s > stops[i + 1][0]) i++;
     const [a0, c0] = stops[i], [a1, c1] = stops[i + 1], t = Math.max(0, Math.min(1, (s - a0) / (a1 - a0)));
     return `rgb(${c0.map((v, j) => Math.round(v + (c1[j] - v) * t)).join(",")})`;
@@ -274,7 +274,6 @@
       areaMarkers = !ar ? [] : ranked.map((r, n) => {
         const el = document.createElement("div");
         el.className = "amk" + (state.focus === n ? " on" : "");
-        if (state.focus !== n) { el.style.background = heatColor(r.s); el.style.color = r.s >= 70 ? "#1c1f24" : "#fff"; }
         el.textContent = n + 1; el.title = AR.hoods[r.h];
         el.addEventListener("click", (e) => { e.stopPropagation(); focusArea(n, false); });
         const c = AR.cells[r.k];
@@ -344,7 +343,7 @@
   function initMap() {
     map = new maplibregl.Map({
       container: "map",
-      style: "https://tiles.openfreemap.org/styles/liberty",   // colour basemap with 3D buildings
+      style: "https://tiles.openfreemap.org/styles/positron",  // quiet grey basemap; we add 3D buildings below
       center: [-122.44, 37.758], zoom: 12, pitch: 45, bearing: -17, maxPitch: 70, attributionControl: { compact: true },
     });
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
@@ -353,11 +352,14 @@
       const palette = ["match", ["get", "cat"]];
       CATS.forEach((c, i) => palette.push(i, HUES[i % HUES.length]));
       palette.push("#888");
+      map.addLayer({ id: "buildings-3d", type: "fill-extrusion", source: "openmaptiles", "source-layer": "building", minzoom: 14,
+        paint: { "fill-extrusion-color": "#d8d1c4", "fill-extrusion-height": ["coalesce", ["get", "render_height"], 8],
+          "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0], "fill-extrusion-opacity": 0.85 } }, firstSymbolLayer());
       map.addSource("cells", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       // 3D columns: taller and brighter = better match (viridis ramp; focused block in pink)
       map.addLayer({ id: "cells", type: "fill-extrusion", source: "cells", paint: {
-        "fill-extrusion-color": ["case", ["==", ["get", "f"], 1], "#ff2d87",
-          ["interpolate", ["linear"], ["get", "s"], 0, "#dcd8e8", 40, "#8f7fd1", 62, "#2a9d8f", 80, "#5ec962", 95, "#fde725"]],
+        "fill-extrusion-color": ["case", ["==", ["get", "f"], 1], "#141414",
+          ["interpolate", ["linear"], ["get", "s"], 0, "#e9e2d6", 45, "#e2b3a6", 70, "#d9604f", 85, "#c8102e", 97, "#6e0617"]],
         "fill-extrusion-height": ["+", 8, ["*", 650, ["^", ["/", ["get", "s"], 100], 4]]],
         "fill-extrusion-base": 0,
         "fill-extrusion-opacity": 0.82 } }, firstSymbolLayer());
@@ -475,7 +477,6 @@
     if (one) return [{ type: "hint", s: ss[0] }, ...blocks(ss[0])];
     return ss.slice(0, 8).map((s) => ({ type: "street", s }));
   }
-  let sel = -1, hits = [];
   function hitHtml(h) {
     if (h.type === "addr") return esc(label(h.j));
     if (h.type === "street") {
@@ -485,21 +486,90 @@
     if (h.type === "hint") return `<small>${esc(h.msg || A.streets[h.s] + ": pick a block, or type a house number")}</small>`;
     return `${h.b}–${h.b + 99} block of ${esc(A.streets[h.s])} <small>${h.n} address${h.n === 1 ? "" : "es"}</small>`;
   }
-  function showSuggest() {
-    const ul = $("#suggest");
-    if (!hits.length) { ul.hidden = true; return; }
-    ul.innerHTML = hits.map((h, n) => `<li role="option" data-n="${n}" class="${h.type}" aria-selected="${n === sel}">${hitHtml(h)}</li>`).join("");
-    ul.hidden = false;
-    const on = ul.querySelector('[aria-selected="true"]');
-    on && on.scrollIntoView({ block: "nearest" });
+  // Wires one search box + suggestion list. onChoose(lat, lon, label) fires on an address or block.
+  function attachSearch(input, ul, onChoose) {
+    let sel = -1, hits = [], timer;
+    const show = () => {
+      if (!hits.length) { ul.hidden = true; return; }
+      ul.innerHTML = hits.map((h, n) => `<li role="option" data-n="${n}" class="${h.type}" aria-selected="${n === sel}">${hitHtml(h)}</li>`).join("");
+      ul.hidden = false;
+      const on = ul.querySelector('[aria-selected="true"]');
+      on && on.scrollIntoView({ block: "nearest" });
+    };
+    const pick = (h) => {
+      if (!h || h.type === "hint") return;
+      if (h.type === "street") { input.value = A.streets[h.s] + " "; hits = search(input.value); sel = -1; show(); input.focus(); return; }
+      const j = h.j;
+      onChoose(A.a[j * 3 + 2] / 1e5, A.a[j * 3 + 1] / 1e5, h.type === "block" ? `${h.b} block of ${A.streets[h.s]}` : label(j));
+      hits = []; sel = -1; show();
+    };
+    input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { hits = search(input.value); sel = -1; show(); }, 120); });
+    input.addEventListener("keydown", (e) => {
+      if (!hits.length) return;
+      if (e.key === "ArrowDown") { sel = (sel + 1) % hits.length; show(); e.preventDefault(); }
+      else if (e.key === "ArrowUp") { sel = (sel - 1 + hits.length) % hits.length; show(); e.preventDefault(); }
+      else if (e.key === "Enter") { pick(hits[sel >= 0 ? sel : hits.findIndex((h) => h.type !== "hint")]); e.preventDefault(); }
+      else if (e.key === "Escape") { hits = []; show(); }
+    });
+    ul.addEventListener("mousedown", (e) => { const li = e.target.closest("li"); if (li) { e.preventDefault(); pick(hits[+li.dataset.n]); } });
+    input.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== input) { hits = []; show(); } }, 150));
+    input.addEventListener("focus", () => { if (input.value.trim() && A) { hits = search(input.value); show(); } });
   }
-  function pick(h) {
-    const q = $("#q");
-    if (!h || h.type === "hint") return;
-    if (h.type === "street") { q.value = A.streets[h.s] + " "; hits = search(q.value); sel = -1; showSuggest(); q.focus(); return; }
-    const j = h.j;
-    addLoc(A.a[j * 3 + 2] / 1e5, A.a[j * 3 + 1] / 1e5, h.type === "block" ? `${h.b} block of ${A.streets[h.s]}` : label(j));
-    q.value = ""; hits = []; sel = -1; showSuggest();
+
+  // ---------- "I already have addresses" sheet ----------
+  let sheet = [];  // [{lat, lon, label} | null]
+  function openSheet() {
+    sheet = [null, null, null];
+    renderSheet();
+    const s = $("#addr-sheet");
+    $("#panel").scrollTop = 0; $("#panel").classList.add("sheet-open");
+    s.hidden = false;
+    requestAnimationFrame(() => s.classList.add("open"));
+    setTimeout(() => { const f = s.querySelector("input"); f && f.focus({ preventScroll: true }); }, 250);
+  }
+  function closeSheet() {
+    const s = $("#addr-sheet");
+    s.classList.remove("open");
+    $("#panel").classList.remove("sheet-open");
+    setTimeout(() => (s.hidden = true), 220);
+  }
+  function renderSheet() {
+    const box = $("#addr-fields");
+    box.innerHTML = sheet.map((v, i) => `<div class="field ${v ? "done" : ""}">
+        <span class="pin" style="background:${COLORS[i]}">${LETTERS[i]}</span>
+        <div class="searchbox"><input type="search" autocomplete="off" data-f="${i}" placeholder="${i === 0 ? "Street or address (required)" : "Street or address (optional)"}" value="${v ? esc(v.label) : ""}" ${A ? "" : "disabled"}>
+        <ul class="suggest" role="listbox" hidden></ul></div>
+        ${v ? `<button class="x" data-clear="${i}" aria-label="Clear">×</button>` : ""}
+      </div>`).join("");
+    box.querySelectorAll("input").forEach((inp) => {
+      const i = +inp.dataset.f;
+      attachSearch(inp, inp.nextElementSibling, (lat, lon, lbl) => {
+        sheet[i] = { lat, lon, label: lbl };
+        renderSheet();
+        const next = $("#addr-fields").querySelector(`input[data-f="${i + 1}"]`);
+        next && !sheet[i + 1] && next.focus({ preventScroll: true });
+      });
+      inp.addEventListener("input", () => { if (sheet[i]) { sheet[i] = null; inp.closest(".field").classList.remove("done"); syncSheetBtn(); } });
+    });
+    $("#add-field").hidden = sheet.length >= MAX_LOCS;
+    $("#sheet-load").hidden = !!A;
+    syncSheetBtn();
+  }
+  function syncSheetBtn() {
+    const n = sheet.filter(Boolean).length;
+    $("#addr-go").disabled = !n;
+    $("#addr-go").textContent = n ? (n === 1 ? "Check this address" : `Compare ${n} addresses`) : "Add at least one address";
+  }
+  function submitSheet() {
+    const chosen = sheet.filter(Boolean);
+    if (!chosen.length) return;
+    state.locs = chosen.slice(0, MAX_LOCS);
+    state.active = 0;
+    if (state.picks.length) CATS.forEach((c) => (state.w[c.id] = state.picks.includes(c.id) ? 2 : (c.id === "bar" || c.id === "school" ? 0 : 1)));
+    renderPrios();
+    closeSheet();
+    state.view = "compare";
+    render(); camera("compare");
   }
 
   // ---------- URL state (shareable comparisons) ----------
@@ -563,19 +633,13 @@
         navigator.clipboard?.writeText(location.href).then(() => (e.target.textContent = "Link copied ✓"), () => prompt("Copy this link:", location.href));
       }
     });
-    const q = $("#q");
-    let timer;
-    q.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { hits = search(q.value); sel = -1; showSuggest(); }, 120); });
-    q.addEventListener("keydown", (e) => {
-      if (!hits.length) return;
-      if (e.key === "ArrowDown") { sel = (sel + 1) % hits.length; showSuggest(); e.preventDefault(); }
-      else if (e.key === "ArrowUp") { sel = (sel - 1 + hits.length) % hits.length; showSuggest(); e.preventDefault(); }
-      else if (e.key === "Enter") { pick(hits[sel >= 0 ? sel : hits.findIndex((h) => h.type !== "hint")]); e.preventDefault(); }
-      else if (e.key === "Escape") { hits = []; showSuggest(); }
-    });
-    $("#suggest").addEventListener("mousedown", (e) => { const li = e.target.closest("li"); if (li) { e.preventDefault(); pick(hits[+li.dataset.n]); } });
-    q.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== q) { hits = []; showSuggest(); } }, 150));
-    q.addEventListener("focus", () => { if (q.value.trim()) { hits = search(q.value); showSuggest(); } });
+    attachSearch($("#q"), $("#suggest"), (lat, lon, lbl) => { addLoc(lat, lon, lbl); $("#q").value = ""; });
+    $("#open-addr").addEventListener("click", openSheet);
+    $("#close-addr").addEventListener("click", closeSheet);
+    $("#add-field").addEventListener("click", () => { if (sheet.length < MAX_LOCS) { sheet.push(null); renderSheet(); $("#addr-fields").querySelector(`input[data-f="${sheet.length - 1}"]`).focus(); } });
+    $("#addr-fields").addEventListener("click", (e) => { const c = e.target.closest("[data-clear]"); if (c) { sheet[+c.dataset.clear] = null; renderSheet(); } });
+    $("#addr-go").addEventListener("click", submitSheet);
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#addr-sheet").hidden) closeSheet(); });
   }
   function syncSeg() { document.querySelectorAll(".seg button").forEach((b) => b.setAttribute("aria-checked", +b.dataset.t === state.t)); }
 
@@ -583,6 +647,7 @@
   async function boot() {
     [P, AR] = await Promise.all([fetch("data/places.json").then((r) => r.json()), fetch("data/areas.json").then((r) => r.json())]);
     CATS = P.cats;
+    CATS.forEach((c) => (c.icon = ""));  // typographic UI: no emoji
     $("#rel").textContent = P.release;
     readHash(); syncSeg(); renderPrios(); bind();
     if (typeof maplibregl !== "undefined") initMap(); else render();
@@ -591,6 +656,7 @@
       A = await fetch("data/addresses.json").then((r) => r.json());
       buildIndex();
       $("#q").disabled = false;
+      if (!$("#addr-sheet").hidden) renderSheet();
       $("#loadmsg").textContent = `${A.nums.length.toLocaleString()} San Francisco addresses`;
       // relabel dropped pins now that addresses are available
       state.locs.forEach((l) => { if (l.label === "Dropped pin") l.label = nearestAddress(l.lat, l.lon) || l.label; });
