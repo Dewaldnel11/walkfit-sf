@@ -14,6 +14,10 @@ _(Dewald: rewrite this in your own words.)_ I'm planning a move to San Francisco
 
 **2. Your top 10 areas.** A ranked list of neighborhoods, each with a 0–100 match and the reasons ("34 bars within 10 min · nearest 1 min"). The heat map shows every block, and numbered pins mark the top 10.
 
+**Click any block, or any of the top 10.** The map zooms in, and the colour blocks fade so the streets take over. The panel lists the **top 10 spots for your picks within a 10-minute walk**, numbered on the map inside the triangulated walk area.
+
+**Then switch to Homes.** The same area now lists **apartment buildings and leasing offices (Rent)** or **condo buildings and agents (Buy)** from Overture places, with phone numbers and websites. One-tap **Zillow and Craigslist** searches are pre-filled for that neighborhood. Overture has no live listings, and listing sites don't allow scraping, so this hands off to them instead.
+
 **3. Check addresses.** "Check addresses here" drops a pin in that neighborhood and carries your picks over as must-haves. Search by street or address: typing just "turk" lets you pick a block. Compare up to three places side by side. The URL holds the whole comparison, so you can send it to a partner or roommate.
 
 ### The ranking
@@ -35,6 +39,7 @@ Sanity check: *going out + working out + cooking at home* gives Duboce Triangle,
 |---|---|---|---|
 | `data/places.json` | `places` | 10.5k open places with confidence ≥ 0.6, in 12 everyday categories | 0.5 MB |
 | `data/addresses.json` | `addresses` | 225k street addresses (units collapsed) for search and pin labels | 6.5 MB (≈1.3 MB gzipped) |
+| `data/homes.json` | `places` | 1.2k apartment and condo buildings, leasing offices and agents, with website and phone | 0.1 MB |
 | `data/areas.json` | `places` + `addresses` + `divisions` | 652 blocks with access stats, labeled by the nearest Overture neighborhood | 0.1 MB |
 
 Categories map from Overture's `basic_category`, plus `taxonomy.primary` for groceries: `food_and_beverage_store` alone is too broad, since it includes liquor and tobacco shops. Neighborhood names come from Overture `divisions` points (neighborhood, microhood and macrohood), with plazas filtered out.
@@ -64,6 +69,7 @@ Run locally: `python3 -m http.server`, then open http://localhost:8000.
 - **The walk area is triangulated, not a circle.** Every address and place within reach is meshed with a Delaunay triangulation (d3-delaunay), and triangles with an edge longer than 140 m are dropped. The shape that's left follows the coast, large parks, and lots with nothing in them. Reach itself is still estimated (straight-line distance × 1.3 at 4.8 km/h), so hills and freeways aren't modelled. Next step: true isochrones on Overture `transportation` segments.
 - **Neighborhood labels are approximate.** Blocks take the name of the nearest Overture neighborhood point, because Overture has polygons for only a few SF neighborhoods. Near a boundary a block can carry the neighbor's name.
 - **Parks are points**, so a large park reads as farther away than its edge. Next step: park polygons from `base/land_use`.
+- **Homes are buildings and contacts, not live listings.** No free listing feed allows reuse, so the app shows what Overture knows (buildings, managers, agents) and links out to Zillow and Craigslist for live inventory.
 - **No rent, safety or noise.** Those matter, but they aren't in Overture and I didn't want to mix in sources I couldn't verify. The ranking says what it measures.
 - **Data quality varies.** A few places are mislocated. Filtering on confidence removes most of them; a "report a wrong place" link would be next.
 - **San Francisco only.** Both scripts take a bounding box, so another city is a data job, not a code job.

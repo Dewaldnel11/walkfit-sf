@@ -191,3 +191,23 @@ footer a { color: var(--g3); }
 @media (max-width: 420px) {
   .chip { font-size: 13px; padding: 10px 8px; }
 }
+
+/* ---------- area detail ---------- */
+.back { align-self: flex-start; border: 0; background: none; padding: 0; cursor: pointer; font: 500 11px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--g3); }
+.back:hover { color: var(--ink); }
+#area-detail .area-h b { font: 600 22px/1.15 var(--sans); letter-spacing: -.02em; }
+.seg.mode, .seg.tenure { display: grid; grid-template-columns: 1fr 1fr; }
+.spots { list-style: none; margin: -6px 0 0; padding: 0; }
+.spots li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 2px; border-bottom: 1px solid var(--g2); cursor: pointer; }
+.spots li:hover { background: var(--g1); }
+.spots li.none { display: block; color: var(--g3); cursor: default; }
+.spots .num { width: 20px; height: 20px; border-radius: 50%; background: var(--ink); color: var(--bg); display: grid; place-items: center; font: 600 10px/1 var(--mono); }
+.spots .sn b { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spots .sn small { color: var(--g3); font-size: 12px; }
+.spots .min { text-align: right; display: grid; gap: 2px; }
+.spots .web { font: 500 10px var(--mono); text-transform: uppercase; color: var(--ink); }
+.links { display: flex; gap: 8px; flex-wrap: wrap; }
+.links .btn { text-decoration: none; }
+#view-areas > .view { gap: 14px; }
+.more { font: 500 11px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--g3); }
+.area:hover .more { color: var(--ink); }

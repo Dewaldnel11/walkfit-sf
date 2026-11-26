@@ -109,3 +109,26 @@ print("places", len(rows), per_cat)
 print("addresses", len(nums), "streets", len(streets))
 for f in ("places.json", "addresses.json"):
     print(f, round(os.path.getsize(os.path.join(OUT, f)) / 1e6, 2), "MB")
+
+# Housing from Overture places, for the "Homes" toggle: apartment buildings, leasing and
+# property managers (renting), and real-estate agents and condo buildings (buying).
+hrows = con.sql(f"""
+    SELECT CASE
+             WHEN basic_category IN ('apartment') OR taxonomy.primary IN ('service_apartment','university_housing','housing_cooperative') THEN 0
+             WHEN basic_category = 'condominium' THEN 1
+             WHEN taxonomy.primary IN ('property_management','apartment_agent') THEN 2
+             WHEN taxonomy.primary = 'real_estate_agent' AND confidence >= 0.75 THEN 3
+           END AS kind,
+           names.primary AS name,
+           CAST(round(((bbox.xmin + bbox.xmax) / 2) * 1e5) AS INTEGER) AS x,
+           CAST(round(((bbox.ymin + bbox.ymax) / 2) * 1e5) AS INTEGER) AS y,
+           coalesce(websites[1], '') AS web,
+           coalesce(phones[1], '') AS phone
+    FROM '{RAW}/places.parquet'
+    WHERE coalesce(operating_status, 'open') = 'open' AND confidence >= 0.6 AND names.primary IS NOT NULL
+""").fetchall()
+homes = [[k, x, y, n, w, ph] for k, n, x, y, w, ph in hrows if k is not None]
+json.dump({"kinds": ["Apartment building", "Condo building", "Leasing / property manager", "Real-estate agent"], "h": homes},
+          open(os.path.join(OUT, "homes.json"), "w"), separators=(",", ":"), ensure_ascii=False)
+from collections import Counter
+print("homes", len(homes), Counter(h[0] for h in homes), round(os.path.getsize(os.path.join(OUT, "homes.json")) / 1e6, 2), "MB")
