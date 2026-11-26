@@ -16,11 +16,22 @@
     { lat: 37.77841, lon: -122.40559, label: "SoMa" },
   ];
 
+  // Step 1 bubbles: everyday activities, each backed by one Overture place category.
+  const ACTIVITY = {
+    bar: ["🍸", "Going out"], food: ["🍜", "Eating out"], coffee: ["☕", "Coffee runs"], gym: ["🏋️", "Working out"],
+    park: ["🌳", "Walks & parks"], transit: ["🚇", "Commuting"], grocery: ["🛒", "Cooking at home"], corner: ["🥤", "Quick errands"],
+    pharmacy: ["💊", "Pharmacy runs"], laundry: ["🧺", "Laundry"], clinic: ["🩺", "Doctor visits"], school: ["🎒", "School run"],
+  };
+  const ORDER = ["bar", "food", "coffee", "gym", "park", "transit", "grocery", "corner", "pharmacy", "laundry", "clinic", "school"];
+  const NOUN = { grocery: "grocery stores", corner: "corner stores", pharmacy: "pharmacies", coffee: "coffee spots", food: "restaurants", bar: "bars",
+    gym: "gyms & studios", park: "parks", laundry: "laundromats", clinic: "clinics", school: "schools", transit: "transit stops" };
+  const MAX_PICKS = 3;
+
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-  const state = { t: 10, w: { ...DEFAULT_W }, locs: [], active: 0 };
-  let CATS = [], P = null, A = null, map, mapReady = false, markers = [];
+  const state = { view: "start", picks: [], t: 10, w: { ...DEFAULT_W }, locs: [], active: 0, focus: null };
+  let CATS = [], P = null, A = null, AR = null, map, mapReady = false, markers = [], areaMarkers = [], ranked = [];
 
   // ---------- geometry ----------
   const R = 6371000, rad = Math.PI / 180;
@@ -73,9 +84,17 @@
 
   // ---------- rendering ----------
   function render() {
-    const box = $("#results");
     writeHash();
+    document.querySelectorAll(".view").forEach((v) => (v.hidden = v.id !== "view-" + state.view));
+    document.querySelectorAll(".steps button").forEach((b) => b.setAttribute("aria-current", b.dataset.go === state.view ? "step" : "false"));
+    if (state.view === "start") renderStart();
+    else if (state.view === "areas") renderAreas();
+    else renderCompare();
     drawMap();
+  }
+
+  function renderCompare() {
+    const box = $("#results");
     if (!state.locs.length) {
       box.innerHTML = `<div class="empty"><p><b>Start with an address you're considering.</b> Add up to three to compare.</p>
         <p class="hint">Try: ${DEMOS.map((d, i) => `<a href="#" data-demo="${i}">${d.label}</a>`).join(" · ")}</p></div>`;
@@ -84,7 +103,7 @@
     const res = state.locs.map((l) => { const per = analyze(l); return { per, s: score(per) }; });
     let html = "";
     if (state.locs.length > 1) html += compareTable(res);
-    html += `<div class="actions"><button class="btn" id="share">Copy link to this comparison</button>${state.locs.length > 1 ? "" : ""}</div>`;
+    html += `<div class="actions"><button class="btn" id="share">Copy link to this comparison</button></div>`;
     html += state.locs.map((l, k) => card(l, k, res[k])).join("");
     box.innerHTML = html;
   }
@@ -123,6 +142,106 @@
     return `<table class="cmp"><caption>Side by side: minutes to the nearest one</caption><thead><tr><th></th>${head}</tr></thead><tbody>${scoreRow}${rows}</tbody></table>`;
   }
 
+  // ---------- step 1: priorities ----------
+  const catById = (id) => CATS.find((c) => c.id === id);
+  const pickLabel = (ids) => ids.map((id) => `${ACTIVITY[id][0]} ${ACTIVITY[id][1]}`).join(" · ");
+  function renderStart() {
+    $("#chips").innerHTML = ORDER.filter(catById).map((id) => {
+      const on = state.picks.includes(id), full = !on && state.picks.length >= MAX_PICKS;
+      const [icon, text] = ACTIVITY[id];
+      return `<button class="chip" data-pick="${id}" aria-pressed="${on}" ${full ? 'aria-disabled="true"' : ""}>
+        <span class="ic">${on ? `<b>${state.picks.indexOf(id) + 1}</b>` : icon}</span>${text}</button>`;
+    }).join("");
+    $("#go-areas").disabled = !state.picks.length;
+    $("#go-areas").textContent = state.picks.length ? `Show my top 10 areas` : "Pick at least one";
+    $("#understood").textContent = `${state.picks.length} of ${MAX_PICKS} picked`;
+  }
+  function togglePick(id) {
+    const i = state.picks.indexOf(id);
+    if (i >= 0) state.picks.splice(i, 1);
+    else if (state.picks.length < MAX_PICKS) state.picks.push(id);
+    renderStart(); writeHash(); drawMap();
+  }
+
+  // ---------- step 2: rank areas ----------
+  // Access for one category in one block = log(1 + places within 10 min) minus a penalty
+  // when even the nearest one is more than 3 min away. Each block is then scored by its
+  // percentile against all ~650 SF blocks, so "93" means better access than 93% of the city.
+  // A block's match is the average percentile across the user's picks.
+  // Past "plenty" (e.g. 20 bars) more doesn't make a block better to live in, so counts are capped.
+  const PLENTY = { grocery: 8, corner: 6, pharmacy: 4, coffee: 12, food: 40, bar: 20, gym: 10, park: 6, laundry: 4, clinic: 6, school: 5, transit: 8 };
+  const access = (cell, i) => Math.log1p(Math.min(cell.c[i], PLENTY[CATS[i].id] || 10)) - 0.15 * Math.max(0, cell.m[i] - 3);
+  let sortedAccess = null, sortedHomes = null;
+  function percentile(i, x) {
+    const s = i < 0 ? sortedHomes : sortedAccess[i];
+    let lo = 0, hi = s.length;               // count values < x
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (s[mid] < x) lo = mid + 1; else hi = mid; }
+    let eq = lo; while (eq < s.length && s[eq] === x) eq++;
+    return (lo + (eq - lo) / 2) / s.length;
+  }
+  function cellScore(cell, ids) {
+    if (!ids.length) return 0;
+    if (!sortedAccess) {
+      sortedAccess = CATS.map((_, i) => AR.cells.map((c) => access(c, i)).sort((x, y) => x - y));
+      sortedHomes = AR.cells.map((c) => c.n).sort((x, y) => x - y);
+    }
+    let s = 0;
+    for (const id of ids) { const i = CATS.findIndex((c) => c.id === id); s += percentile(i, access(cell, i)); }
+    // 80% access to your picks, 20% how residential the block is (street addresses),
+    // so office districts with lots of bars don't outrank neighborhoods people live in.
+    const homes = percentile(-1, cell.n);
+    return Math.round(100 * (0.8 * (s / ids.length) + 0.2 * homes));
+  }
+  function rankAreas() {
+    if (!AR || !state.picks.length) return [];
+    const best = new Map();
+    AR.cells.forEach((cell, k) => {
+      const s = cellScore(cell, state.picks);
+      const b = best.get(cell.h);
+      if (!b || s > b.s || (s === b.s && cell.n > AR.cells[b.k].n)) best.set(cell.h, { h: cell.h, k, s });
+    });
+    return [...best.values()].sort((x, y) => y.s - x.s).slice(0, 10);
+  }
+  function reason(cell, id) {
+    const i = CATS.findIndex((c) => c.id === id), c = CATS[i], n = cell.c[i], m = cell.m[i];
+    const near = m < 1 ? "<1 min" : `${Math.round(m)} min`;
+    return `<li>${c.icon} <b>${n}</b> ${NOUN[id]} within 10 min <span>· nearest ${near}</span></li>`;
+  }
+  function renderAreas() {
+    $("#for-picks").innerHTML = state.picks.length ? `Best for <b>${pickLabel(state.picks)}</b>` : "Pick what matters first.";
+    ranked = rankAreas();
+    $("#areas").innerHTML = ranked.map((r, n) => {
+      const cell = AR.cells[r.k];
+      return `<li class="area ${state.focus === n ? "active" : ""}" data-area="${n}">
+        <div class="area-h"><span class="rank">${n + 1}</span><b>${esc(AR.hoods[r.h])}</b><span class="match"><b>${r.s}</b><small>/ 100</small></span></div>
+        <div class="bar"><i style="width:${r.s}%"></i></div>
+        <ul class="why">${state.picks.map((id) => reason(cell, id)).join("")}</ul>
+        <button class="btn" data-check="${n}">Check addresses here →</button>
+      </li>`;
+    }).join("");
+  }
+  function cellPoly(cell) {
+    const [x1, y1, x2, y2] = cell.b;
+    return [[x1, y1], [x2, y1], [x2, y2], [x1, y2], [x1, y1]];
+  }
+  function focusArea(n, fly = true) {
+    state.focus = n;
+    renderAreas(); drawMap();
+    const cell = AR.cells[ranked[n].k];
+    if (fly && map) map.flyTo({ center: [cell.lon, cell.lat], zoom: 14, duration: 700 });
+    const li = document.querySelector(`[data-area="${n}"]`);
+    li && li.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+  function checkArea(n) {
+    const r = ranked[n], cell = AR.cells[r.k];
+    // carry priorities over: picks become must-haves, the rest nice-to-have (bars/schools off unless picked)
+    CATS.forEach((c) => (state.w[c.id] = state.picks.includes(c.id) ? 2 : (c.id === "bar" || c.id === "school" ? 0 : 1)));
+    renderPrios();
+    state.view = "compare";
+    const label = nearestAddress(cell.lat, cell.lon);
+    addLoc(cell.lat, cell.lon, label ? `${label} (${AR.hoods[r.h]})` : `Center of ${AR.hoods[r.h]}`);
+  }
+
   function renderPrios() {
     $("#prios").innerHTML = CATS.map((c) => {
       const w = state.w[c.id] || 0;
@@ -134,7 +253,34 @@
   // ---------- map ----------
   function drawMap() {
     if (!mapReady) return;
+    const cmp = state.view === "compare", ar = state.view === "areas";
+    const heat = ar || (state.view === "start" && state.picks.length > 0); // live preview while picking
+    // area heat map + numbered top-10 markers
+    areaMarkers.forEach((m) => m.remove()); areaMarkers = [];
+    map.setLayoutProperty("cells", "visibility", heat ? "visible" : "none");
+    map.setLayoutProperty("cell-focus", "visibility", ar ? "visible" : "none");
+    if (heat && AR) {
+      const feats = AR.cells.map((c) => ({ type: "Feature", properties: { s: cellScore(c, state.picks), h: AR.hoods[c.h] }, geometry: { type: "Polygon", coordinates: [cellPoly(c)] } }));
+      map.getSource("cells").setData({ type: "FeatureCollection", features: feats });
+      const f = state.focus != null && ranked[state.focus] ? [{ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [cellPoly(AR.cells[ranked[state.focus].k])] } }] : [];
+      map.getSource("cell-focus").setData({ type: "FeatureCollection", features: f });
+      areaMarkers = !ar ? [] : ranked.map((r, n) => {
+        const el = document.createElement("div");
+        el.className = "amk" + (state.focus === n ? " on" : "");
+        el.textContent = n + 1; el.title = AR.hoods[r.h];
+        el.addEventListener("click", (e) => { e.stopPropagation(); focusArea(n, false); });
+        const c = AR.cells[r.k];
+        return new maplibregl.Marker({ element: el }).setLngLat([c.lon, c.lat]).addTo(map);
+      });
+    }
     markers.forEach((m) => m.remove());
+    if (!cmp) {
+      markers = [];
+      map.getSource("rings").setData({ type: "FeatureCollection", features: [] });
+      map.getSource("dots").setData({ type: "FeatureCollection", features: [] });
+      $("#legend").hidden = true;
+      return;
+    }
     markers = state.locs.map((l, k) => {
       const el = document.createElement("div");
       el.className = "mk"; el.style.background = COLORS[k];
@@ -180,6 +326,17 @@
       const palette = ["match", ["get", "cat"]];
       CATS.forEach((c, i) => palette.push(i, HUES[i % HUES.length]));
       palette.push("#888");
+      map.addSource("cells", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addSource("cell-focus", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({ id: "cells", type: "fill", source: "cells", paint: {
+        "fill-color": ["interpolate", ["linear"], ["get", "s"], 0, "#f4f1ea", 40, "#c7e3c0", 70, "#5fb37a", 90, "#1a7a46"],
+        "fill-opacity": 0.55, "fill-outline-color": "rgba(255,255,255,0.6)" } });
+      map.addLayer({ id: "cell-focus", type: "line", source: "cell-focus", paint: { "line-color": "#1c1f24", "line-width": 2.5 } });
+      map.on("click", "cells", (e) => {
+        if (state.view !== "areas") return;
+        const p = e.features[0].properties;
+        new maplibregl.Popup({ closeButton: false }).setLngLat(e.lngLat).setHTML(`<b>${esc(p.h)}</b><br>${p.s} match for this block`).addTo(map);
+      });
       map.addSource("rings", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addSource("dots", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addLayer({ id: "ring-fill", type: "fill", source: "rings", paint: { "fill-color": ["get", "color"], "fill-opacity": ["case", ["==", ["get", "active"], 1], 0.10, 0.04] } });
@@ -192,11 +349,12 @@
       map.on("mouseenter", "dots", () => (map.getCanvas().style.cursor = "pointer"));
       map.on("mouseleave", "dots", () => (map.getCanvas().style.cursor = ""));
       map.on("click", (e) => {
+        if (state.view !== "compare") return;
         if (map.queryRenderedFeatures(e.point, { layers: ["dots"] }).length) return;
         addLoc(e.lngLat.lat, e.lngLat.lng, null);
       });
       render();
-      if (state.locs.length) fit();
+      if (state.view === "compare" && state.locs.length) fit();
     });
   }
 
@@ -319,19 +477,47 @@
   function writeHash() {
     const w = CATS.map((c) => state.w[c.id] || 0).join("");
     const l = state.locs.map((x) => `${x.lat.toFixed(5)},${x.lon.toFixed(5)},${encodeURIComponent(x.label)}`).join(";");
-    history.replaceState(null, "", `#t=${state.t}&w=${w}${l ? "&l=" + l : ""}`);
+    history.replaceState(null, "", `#v=${state.view}${state.picks.length ? "&p=" + state.picks.join(",") : ""}&t=${state.t}&w=${w}${l ? "&l=" + l : ""}`);
   }
   function readHash() {
     const h = new URLSearchParams(location.hash.slice(1));
+    if (["start", "areas", "compare"].includes(h.get("v"))) state.view = h.get("v");
+    const pk = h.get("p");
+    if (pk) state.picks = pk.split(",").filter((id) => CATS.some((c) => c.id === id)).slice(0, MAX_PICKS);
     if ([5, 10, 15].includes(+h.get("t"))) state.t = +h.get("t");
     const w = h.get("w");
     if (w && w.length === CATS.length) CATS.forEach((c, i) => (state.w[c.id] = Math.min(2, +w[i] || 0)));
     const l = h.get("l");
+    if (l && !h.get("v")) state.view = "compare";
     if (l) state.locs = l.split(";").slice(0, MAX_LOCS).map((s) => { const [a, b, ...n] = s.split(","); return { lat: +a, lon: +b, label: decodeURIComponent(n.join(",")) || "Dropped pin" }; }).filter((x) => isFinite(x.lat) && isFinite(x.lon));
   }
 
   // ---------- events ----------
+  function go(view) {
+    if (view === "areas" && !state.picks.length) view = "start";
+    state.view = view; state.focus = null;
+    render();
+    if (view === "compare") fit();
+    else if (view === "areas" && map && ranked.length) {
+      const b = new maplibregl.LngLatBounds();
+      ranked.forEach((r) => b.extend([AR.cells[r.k].lon, AR.cells[r.k].lat]));
+      map.fitBounds(b, { padding: 50, maxZoom: 14, duration: 600 });
+    } else if (map) map.fitBounds([[-122.515, 37.708], [-122.357, 37.81]], { padding: 20, duration: 600 });
+    $("#panel").scrollTop = 0;
+  }
   function bind() {
+    document.addEventListener("click", (e) => {
+      const g = e.target.closest("[data-go]");
+      if (g) { e.preventDefault(); go(g.dataset.go); }
+    });
+    $("#chips").addEventListener("click", (e) => { const b = e.target.closest("[data-pick]"); if (b) togglePick(b.dataset.pick); });
+    $("#go-areas").addEventListener("click", () => go("areas"));
+    $("#areas").addEventListener("click", (e) => {
+      const c = e.target.closest("[data-check]");
+      if (c) { checkArea(+c.dataset.check); return; }
+      const a = e.target.closest("[data-area]");
+      if (a) focusArea(+a.dataset.area);
+    });
     document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => { state.t = +b.dataset.t; syncSeg(); render(); fit(); }));
     $("#prios").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; state.w[b.dataset.c] = +b.dataset.v; renderPrios(); render(); });
     $("#results").addEventListener("click", (e) => {
@@ -363,7 +549,7 @@
 
   // ---------- boot ----------
   async function boot() {
-    P = await fetch("data/places.json").then((r) => r.json());
+    [P, AR] = await Promise.all([fetch("data/places.json").then((r) => r.json()), fetch("data/areas.json").then((r) => r.json())]);
     CATS = P.cats;
     $("#rel").textContent = P.release;
     readHash(); syncSeg(); renderPrios(); bind();

@@ -1,67 +1,76 @@
 # Walkfit SF
 
-**Pitch:** Before you sign a lease in San Francisco, see what you can actually walk to from each address you're considering: groceries, pharmacy, gym, parks, transit. Then compare up to three addresses side by side.
+**Pitch:** Moving to San Francisco? Tell Walkfit what you do day to day (going out, working out, commuting…) and it ranks the 10 neighborhoods where those things are a short walk away. Then you can compare the specific addresses you're considering.
 
 Live: _(deployed URL goes here)_
 
 ## Why this
 
-I'm planning a move to San Francisco. Listing sites tell you about the apartment, not the block. "Walk Score" gives one number but hides *what's missing*, and it doesn't let you say "a pharmacy matters to me, bars don't."
-
-The real question when choosing between two or three places is: **what's missing within 10 minutes?** Walkfit answers that directly and lets you weight what matters to you.
+_(Dewald: rewrite this in your own words.)_ I'm planning a move to San Francisco. Listing sites describe the apartment, not the block around it. Walk Score gives one number but doesn't ask what *you* do, and it doesn't say what's missing. Someone who goes out and lifts five days a week needs a different neighborhood from a parent doing a school run. The question I wanted answered was "where should I even look?", and then "which of these three apartments fits my week?"
 
 ## How it works
 
-- **Search by street or address** (225,716 addresses from Overture's `addresses` theme), or click the map. Typing just a street ("turk", "19th avenue") lets you pick a block, since you often know the block before the exact address.
-- **Choose a walking time** (5 / 10 / 15 min) and **mark each category** Must / Nice / Skip.
-- For each address you get:
-  - the nearest place in each category, with its walking time;
-  - how many are within your walking time;
-  - a plain verdict ("Missing within 10 min: pharmacy");
-  - a 0–100 **walk fit** score.
-- With 2–3 addresses, a **side-by-side table** highlights the closest option per category.
-- The URL holds the whole comparison, so you can **send it to a partner or roommate**.
+**1. What do you do most?** Tap up to three activity bubbles: going out, eating out, coffee runs, working out, walks & parks, commuting, cooking at home, quick errands, pharmacy runs, laundry, doctor visits, school run. The map shades the city live as you pick.
 
-**Walk fit:** each category scores 100% if the nearest one is ≤5 min away and 0% at ≥20 min, linear in between. Must-haves weigh 3×, nice-to-haves 1×, skipped categories 0. The score is meant for comparing addresses, not as an absolute grade.
+**2. Your top 10 areas.** A ranked list of neighborhoods, each with a 0–100 match and the reasons ("34 bars within 10 min · nearest 1 min"). The heat map shows every block, and numbered pins mark the top 10.
+
+**3. Check addresses.** "Check addresses here" drops a pin in that neighborhood and carries your picks over as must-haves. Search by street or address: typing just "turk" lets you pick a block. Compare up to three places side by side. The URL holds the whole comparison, so you can send it to a partner or roommate.
+
+### The ranking
+
+- San Francisco is split into **652 blocks of about 400 × 400 m that people live in** (at least 20 street addresses each).
+- For each block, up to 40 real addresses are sampled. For every category we record the **median walking time to the nearest place** and the **median number within a 10-minute walk**. This is pre-computed in `scripts/areas.py`.
+- In the browser, a block's access to a category is `log(1 + min(count, plenty))`, minus a penalty when the nearest place is more than 3 minutes away. "Plenty" caps the count (for example 20 bars), because a 60th bar doesn't make a block better to live in.
+- Each block's access is turned into a **percentile against every SF block**, so 90 means better than 90% of the city. Picks count equally.
+- **80% of the match is access, 20% is how residential the block is** (address count). Without that, office districts with lots of bars and gyms (the Financial District, Rincon Hill) outranked the neighborhoods people actually live in.
+- Each neighborhood appears once, shown by its best block.
+
+Sanity check: *going out + working out + cooking at home* gives Duboce Triangle, Lower Haight, the Mission, the Castro and Hayes Valley. *School run + walks & parks* gives Cole Valley, the Mission and Inner Richmond.
+
+**Address walk fit (step 3):** each category scores 100% if the nearest one is ≤5 min away and 0% at ≥20 min. Must-haves weigh 3×, nice-to-haves 1×.
 
 ## Data (Overture Maps, release 2026-11-18)
 
-`scripts/extract.py` turns Overture GeoParquet into two compact JSON files the browser loads:
-
-| File | Source | Contents | Size |
+| File | Overture theme | Contents | Size |
 |---|---|---|---|
-| `data/places.json` | `places` theme | 10.5k places in 12 everyday categories | 0.5 MB |
-| `data/addresses.json` | `addresses` theme | 225k street addresses (units collapsed) | 6.5 MB (≈1.3 MB gzipped) |
+| `data/places.json` | `places` | 10.5k open places with confidence ≥ 0.6, in 12 everyday categories | 0.5 MB |
+| `data/addresses.json` | `addresses` | 225k street addresses (units collapsed) for search and pin labels | 6.5 MB (≈1.3 MB gzipped) |
+| `data/areas.json` | `places` + `addresses` + `divisions` | 652 blocks with access stats, labeled by the nearest Overture neighborhood | 0.1 MB |
 
-Places are filtered to `operating_status = open` (or unknown) and `confidence ≥ 0.6`. Categories map from Overture's `basic_category`, plus `taxonomy.primary` for groceries, where `food_and_beverage_store` is too broad (it includes liquor and tobacco shops).
+Categories map from Overture's `basic_category`, plus `taxonomy.primary` for groceries: `food_and_beverage_store` alone is too broad, since it includes liquor and tobacco shops. Neighborhood names come from Overture `divisions` points (neighborhood, microhood and macrohood), with plazas filtered out.
 
-To rebuild:
+Rebuild:
 
 ```bash
-python -m venv .venv && .venv/bin/pip install overturemaps duckdb
+python -m venv .venv && .venv/bin/pip install overturemaps duckdb numpy
 BBOX=-122.517,37.707,-122.355,37.833
-.venv/bin/overturemaps download --bbox=$BBOX -f geoparquet -t place   -o raw/places.parquet
-.venv/bin/overturemaps download --bbox=$BBOX -f geoparquet -t address -o raw/addresses.parquet
+.venv/bin/overturemaps download --bbox=$BBOX -f geoparquet -t place    -o raw/places.parquet
+.venv/bin/overturemaps download --bbox=$BBOX -f geoparquet -t address  -o raw/addresses.parquet
+.venv/bin/overturemaps download --bbox=$BBOX -f geoparquet -t division -o raw/division.parquet
 .venv/bin/python scripts/extract.py
+.venv/bin/python scripts/areas.py
 ```
 
 ## Stack
 
-A static site: plain HTML/CSS/JS with MapLibre GL and OpenFreeMap tiles. There's no build step, no backend and no API keys. All analysis runs in the browser: a bounding-box prefilter, then haversine over about 10k points, which takes a few milliseconds per address.
+A static site: plain HTML/CSS/JS, MapLibre GL and OpenFreeMap tiles. There's no build step, backend or API keys, and everything runs in the browser. It's designed for desktop browsers and adapts to iPad and phone, with the map on top and the panel below.
 
-Run locally: `python3 -m http.server` and open http://localhost:8000.
+Run locally: `python3 -m http.server`, then open http://localhost:8000.
 
 ## Trade-offs and cuts
 
-- **Walking time is estimated**: straight-line distance × 1.3 (a typical street-grid detour) at 4.8 km/h. SF hills, freeways and the Presidio break that assumption. True isochrones on Overture's `transportation` segments are the obvious next step. I cut them because shipping a routable graph to the browser, or running a routing server, was a much bigger build than the core idea needed.
-- **Parks are points.** Overture places mark a park by one point, so a large park like Golden Gate Park reads as farther away than its edge really is. Next step: use park polygons from Overture `base/land_use` and measure distance to the edge.
-- **Data quality varies.** Some Overture places are mislocated or miscategorized, and confidence filtering removes most but not all of them. With more time I'd add a "report wrong place" link and drop categories where one bad point can swing the result.
-- **San Francisco only.** The extraction script takes any bounding box, so other cities are a data job, not a code job. I kept one city so it loads fast and I could check results by hand.
-- **No hours or ratings.** Overture places don't carry opening hours, so "open late" isn't possible yet.
-- **No accounts or backend.** Saved comparisons live in the URL. That's simpler, private by default and easy to share.
+- **Access, not ratings.** I considered Google Places ratings. Its terms don't allow storing ratings or showing them on a non-Google map, it needs a billing account, and it would have pushed Overture into the background. "How many good options are within a short walk" is the honest proxy, and every number can be traced back to the data.
+- **Bubbles, not free text.** An early version parsed typed phrases ("I like to go out") with a synonym list. Bubbles are faster, show what's possible, and can't misread you.
+- **Walking time is estimated**: straight-line distance × 1.3 at 4.8 km/h, which ignores hills and freeways. Next step: true isochrones on Overture `transportation` segments.
+- **Neighborhood labels are approximate.** Blocks take the name of the nearest Overture neighborhood point, because Overture has polygons for only a few SF neighborhoods. Near a boundary a block can carry the neighbor's name.
+- **Parks are points**, so a large park reads as farther away than its edge. Next step: park polygons from `base/land_use`.
+- **No rent, safety or noise.** Those matter, but they aren't in Overture and I didn't want to mix in sources I couldn't verify. The ranking says what it measures.
+- **Data quality varies.** A few places are mislocated. Filtering on confidence removes most of them; a "report a wrong place" link would be next.
+- **San Francisco only.** Both scripts take a bounding box, so another city is a data job, not a code job.
 
 ## Files
 
 - `index.html`, `style.css`, `app.js`: the app
-- `scripts/extract.py`: Overture → JSON extraction
-- `data/`: generated data files (committed so the site works without a build)
+- `scripts/extract.py`: Overture → places and addresses JSON
+- `scripts/areas.py`: block grid and access pre-computation
+- `data/`: generated files, committed so the site works without a build

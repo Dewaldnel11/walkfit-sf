@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Walkfit SF: what's within walking distance?</title>
-  <meta name="description" content="Moving to San Francisco? Compare addresses by what you can actually walk to: groceries, pharmacy, gym, parks and more. Built on Overture Maps open data.">
+  <title>Walkfit SF: find where to live by what you walk to</title>
+  <meta name="description" content="Moving to San Francisco? Tell us what you do day to day and get the 10 neighborhoods that fit, then compare specific addresses. Built on Overture Maps open data.">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -15,45 +15,73 @@
   <aside id="panel">
     <header>
       <h1>Walkfit <span>SF</span></h1>
-      <p class="tag">Picking a place to live? See what you can walk to from each address, then compare them side by side.</p>
+      <nav class="steps" aria-label="Steps">
+        <button data-go="start"><i>1</i> What matters</button>
+        <button data-go="areas"><i>2</i> Top areas</button>
+        <button data-go="compare"><i>3</i> Addresses</button>
+      </nav>
     </header>
 
-    <section class="search">
-      <label for="q" class="lbl">Add an address <small>(or click the map)</small></label>
-      <div class="searchbox">
-        <input id="q" type="search" autocomplete="off" placeholder="Street or address, e.g. Turk St" disabled>
-        <ul id="suggest" role="listbox" hidden></ul>
-      </div>
-      <p id="loadmsg" class="hint">Loading San Francisco addresses…</p>
+    <!-- Step 1: priorities -->
+    <section id="view-start" class="view">
+      <h2>What do you do most, day to day?</h2>
+      <p class="sub">Pick up to three. We'll find the San Francisco neighborhoods where they're all a short walk away.</p>
+      <div id="chips" class="chips" role="group" aria-label="Activities"></div>
+      <p id="understood" class="understood" aria-live="polite"></p>
+      <button id="go-areas" class="primary" disabled>Show my top 10 areas</button>
+      <p class="hint">Already have addresses? <a href="#" data-go="compare">Compare them directly</a>.</p>
     </section>
 
-    <section class="controls">
-      <span class="lbl">Walking time</span>
-      <div class="seg" role="radiogroup" aria-label="Walking time">
-        <button role="radio" data-t="5">5 min</button>
-        <button role="radio" data-t="10">10 min</button>
-        <button role="radio" data-t="15">15 min</button>
+    <!-- Step 2: ranked areas -->
+    <section id="view-areas" class="view" hidden>
+      <div class="for">
+        <span id="for-picks"></span>
+        <a href="#" data-go="start">Change</a>
       </div>
+      <ol id="areas" class="areas"></ol>
+      <details class="how">
+        <summary>How areas are ranked</summary>
+        <p>We split San Francisco into about 650 blocks of roughly 400 × 400 m where people live, each with at least 20 street addresses.
+        For each block we sample real addresses and measure, for each of your picks, how many are within a 10-minute walk and how far the nearest one is.</p>
+        <p>Each block gets a score from 0 to 100 against the whole city: 90 means better access than 90% of SF's residential blocks.
+        Your picks count equally, and each neighborhood is shown by its best block.
+        Places come from Overture Maps, open listings only, with confidence of 0.6 or higher.
+        This ranks walkable access only, not ratings, rent or safety.</p>
+      </details>
     </section>
 
-    <section>
+    <!-- Step 3: compare addresses -->
+    <section id="view-compare" class="view" hidden>
+      <div class="search">
+        <label for="q" class="lbl">Add an address <small>(or click the map)</small></label>
+        <div class="searchbox">
+          <input id="q" type="search" autocomplete="off" placeholder="Street or address, e.g. Turk St" disabled>
+          <ul id="suggest" role="listbox" hidden></ul>
+        </div>
+        <p id="loadmsg" class="hint">Loading San Francisco addresses…</p>
+      </div>
+
+      <div class="controls">
+        <span class="lbl">Walking time</span>
+        <div class="seg" role="radiogroup" aria-label="Walking time">
+          <button role="radio" data-t="5">5 min</button>
+          <button role="radio" data-t="10">10 min</button>
+          <button role="radio" data-t="15">15 min</button>
+        </div>
+      </div>
+
       <details id="prio">
         <summary class="lbl">What matters to you <small>(tap to change)</small></summary>
         <ul id="prios"></ul>
       </details>
-    </section>
 
-    <section id="results" aria-live="polite">
-      <div class="empty">
-        <p><b>Start with an address you're considering.</b> Add up to three to compare.</p>
-        <p class="hint">Try: <a href="#" data-demo="0">Mission Dolores</a> · <a href="#" data-demo="1">Sunset District</a> · <a href="#" data-demo="2">SoMa</a></p>
-      </div>
+      <div id="results" aria-live="polite"></div>
     </section>
 
     <footer>
-      Walking times are estimates: straight-line distance × 1.3 at 4.8 km/h. Walk fit: each category scores 100% if the nearest one is ≤5 min away, 0% at ≥20 min; must-haves count 3× a nice-to-have.
-      Places © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a>,
-      release <span id="rel"></span>. Basemap © <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © OpenStreetMap contributors.
+      Walking times are estimates: straight-line distance × 1.3 at 4.8 km/h.
+      Places and addresses © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a>, release <span id="rel"></span>.
+      Basemap © <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © OpenStreetMap contributors.
     </footer>
   </aside>
 
