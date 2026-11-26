@@ -1,0 +1,319 @@
+// Walkfit SF: compare addresses by what's within walking distance.
+// Data: Overture Maps places + addresses (see scripts/extract.py).
+(() => {
+  "use strict";
+
+  const WALK_M_PER_MIN = 80;   // 4.8 km/h
+  const DETOUR = 1.3;          // street grid vs straight line
+  const MAX_LOCS = 3;
+  const COLORS = ["#2357d6", "#d6452f", "#7b3fc4"];
+  const LETTERS = ["A", "B", "C"];
+  const HUES = ["#1a8a4a", "#6b8e23", "#c0392b", "#8d5524", "#e67e22", "#b7791f", "#2357d6", "#2e9e5b", "#16a2b8", "#d6452f", "#7b3fc4", "#34495e"];
+  const DEFAULT_W = { grocery: 2, pharmacy: 2, coffee: 1, food: 1, gym: 1, park: 1, laundry: 1, clinic: 1, transit: 1, corner: 1, bar: 0, school: 0 };
+  const DEMOS = [
+    { lat: 37.75962, lon: -122.42702, label: "Mission Dolores" },
+    { lat: 37.76377, lon: -122.47943, label: "Inner Sunset" },
+    { lat: 37.77841, lon: -122.40559, label: "SoMa" },
+  ];
+
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+  const state = { t: 10, w: { ...DEFAULT_W }, locs: [], active: 0 };
+  let CATS = [], P = null, A = null, map, mapReady = false, markers = [];
+
+  // ---------- geometry ----------
+  const R = 6371000, rad = Math.PI / 180;
+  function dist(lat1, lon1, lat2, lon2) {
+    const dLat = (lat2 - lat1) * rad, dLon = (lon2 - lon1) * rad;
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(a));
+  }
+  const walkMin = (m) => (m * DETOUR) / WALK_M_PER_MIN;
+  const radiusM = (t) => (t * WALK_M_PER_MIN) / DETOUR;
+  function circle(lat, lon, m) {
+    const pts = [];
+    for (let i = 0; i <= 64; i++) {
+      const b = (i / 64) * 2 * Math.PI;
+      pts.push([lon + (m / (R * Math.cos(lat * rad))) * Math.sin(b) / rad, lat + (m / R) * Math.cos(b) / rad]);
+    }
+    return pts;
+  }
+
+  // ---------- analysis ----------
+  // For one location: per category, nearest place and how many are within the walk time.
+  function analyze(loc) {
+    const per = CATS.map(() => ({ nearest: null, count: 0, inside: [] }));
+    const p = P.p, lim = radiusM(state.t);
+    // cheap bounding-box prefilter (~2.5 km) before haversine
+    const dLat = 2500 / 111000, dLon = 2500 / (111000 * Math.cos(loc.lat * rad));
+    for (let i = 0; i < p.length; i += 4) {
+      const lon = p[i + 1] / 1e5, lat = p[i + 2] / 1e5;
+      if (Math.abs(lat - loc.lat) > dLat || Math.abs(lon - loc.lon) > dLon) continue;
+      const d = dist(loc.lat, loc.lon, lat, lon), c = per[p[i]];
+      if (!c.nearest || d < c.nearest.d) c.nearest = { d, name: P.names[p[i + 3]], lat, lon };
+      if (d <= lim) { c.count++; c.inside.push([lon, lat, p[i], p[i + 3]]); }
+    }
+    return per;
+  }
+  // 100 if the nearest one is ≤ 5 min away, 0 if ≥ 20 min, linear in between.
+  const catScore = (m) => (m == null ? 0 : Math.max(0, Math.min(1, (20 - m) / 15)));
+  function score(per) {
+    let s = 0, tw = 0;
+    CATS.forEach((c, i) => {
+      const w = [0, 1, 3][state.w[c.id] || 0];
+      if (!w) return;
+      tw += w;
+      s += w * catScore(per[i].nearest && walkMin(per[i].nearest.d));
+    });
+    return tw ? Math.round((100 * s) / tw) : 0;
+  }
+  const cls = (m) => (m == null ? "b" : m <= 7 ? "g" : m <= 15 ? "o" : "b");
+  const fmtMin = (m) => (m == null ? "none nearby" : m < 1 ? "<1 min" : `${Math.round(m)} min`);
+
+  // ---------- rendering ----------
+  function render() {
+    const box = $("#results");
+    writeHash();
+    drawMap();
+    if (!state.locs.length) {
+      box.innerHTML = `<div class="empty"><p><b>Start with an address you're considering.</b> Add up to three to compare.</p>
+        <p class="hint">Try: ${DEMOS.map((d, i) => `<a href="#" data-demo="${i}">${d.label}</a>`).join(" · ")}</p></div>`;
+      return;
+    }
+    const res = state.locs.map((l) => { const per = analyze(l); return { per, s: score(per) }; });
+    let html = "";
+    if (state.locs.length > 1) html += compareTable(res);
+    html += `<div class="actions"><button class="btn" id="share">Copy link to this comparison</button>${state.locs.length > 1 ? "" : ""}</div>`;
+    html += state.locs.map((l, k) => card(l, k, res[k])).join("");
+    box.innerHTML = html;
+  }
+
+  function card(l, k, { per, s }) {
+    const must = CATS.filter((c, i) => state.w[c.id] === 2 && !(per[i].nearest && walkMin(per[i].nearest.d) <= state.t));
+    const rows = CATS.map((c, i) => {
+      const n = per[i].nearest, m = n && walkMin(n.d), w = state.w[c.id];
+      return `<li class="${w ? "" : "off"}"><span>${c.icon}</span>
+        <span>${c.label}${w === 2 ? " <small>★</small>" : ""}<span class="nm">${n ? esc(n.name) : ""}${per[i].count ? ` · ${per[i].count} within ${state.t} min` : ""}</span></span>
+        <span class="min ${cls(m)}">${fmtMin(m)}</span></li>`;
+    }).join("");
+    const verdict = must.length
+      ? `Missing within ${state.t} min: ${must.map((c) => c.label.toLowerCase()).join(", ")}.`
+      : `All your must-haves are within ${state.t} min.`;
+    return `<div class="card ${k === state.active ? "active" : ""}" data-k="${k}">
+      <div class="card-h" data-focus="${k}">
+        <span class="pin" style="background:${COLORS[k]}">${LETTERS[k]}</span>
+        <span class="addr"><b>${esc(l.label)}</b><small>${l.lat.toFixed(4)}, ${l.lon.toFixed(4)}</small></span>
+        <span class="score"><b>${s}</b><small>walk fit</small></span>
+        <button class="x" data-rm="${k}" aria-label="Remove ${esc(l.label)}">×</button>
+      </div>
+      <p class="verdict">${verdict}</p>
+      <ul class="rows">${rows}</ul></div>`;
+  }
+
+  function compareTable(res) {
+    const head = state.locs.map((l, k) => `<th><span class="pin" style="background:${COLORS[k]};display:inline-grid;width:20px;height:20px;font-size:11px">${LETTERS[k]}</span></th>`).join("");
+    const scoreRow = `<tr><td><b>Walk fit</b></td>${res.map((r) => `<td class="${r.s === Math.max(...res.map((x) => x.s)) ? "best" : ""}"><b>${r.s}</b></td>`).join("")}</tr>`;
+    const rows = CATS.filter((c) => state.w[c.id]).map((c) => {
+      const i = CATS.indexOf(c);
+      const ms = res.map((r) => r.per[i].nearest ? walkMin(r.per[i].nearest.d) : null);
+      const best = Math.min(...ms.filter((m) => m != null));
+      return `<tr><td>${c.icon} ${c.label}${state.w[c.id] === 2 ? " ★" : ""}</td>${ms.map((m) => `<td class="${m != null && Math.round(m) === Math.round(best) && ms.length > 1 ? "best" : ""}">${m == null ? "–" : Math.round(m) + "′"}</td>`).join("")}</tr>`;
+    }).join("");
+    return `<table class="cmp"><caption>Side by side: minutes to the nearest one</caption><thead><tr><th></th>${head}</tr></thead><tbody>${scoreRow}${rows}</tbody></table>`;
+  }
+
+  function renderPrios() {
+    $("#prios").innerHTML = CATS.map((c) => {
+      const w = state.w[c.id] || 0;
+      return `<li><span>${c.icon} ${c.label}</span><span class="wt" role="group" aria-label="${c.label}">
+        ${["Skip", "Nice", "Must"].map((t, v) => `<button data-c="${c.id}" data-v="${v}" aria-pressed="${w === v}">${t}</button>`).join("")}</span></li>`;
+    }).join("");
+  }
+
+  // ---------- map ----------
+  function drawMap() {
+    if (!mapReady) return;
+    markers.forEach((m) => m.remove());
+    markers = state.locs.map((l, k) => {
+      const el = document.createElement("div");
+      el.className = "mk"; el.style.background = COLORS[k];
+      el.textContent = LETTERS[k];
+      el.title = l.label;
+      el.addEventListener("click", (e) => { e.stopPropagation(); state.active = k; render(); });
+      return new maplibregl.Marker({ element: el }).setLngLat([l.lon, l.lat]).addTo(map);
+    });
+    const rings = state.locs.map((l, k) => ({ type: "Feature", properties: { color: COLORS[k], active: k === state.active ? 1 : 0 },
+      geometry: { type: "Polygon", coordinates: [circle(l.lat, l.lon, radiusM(state.t))] } }));
+    map.getSource("rings").setData({ type: "FeatureCollection", features: rings });
+    const act = state.locs[state.active];
+    let dots = [];
+    if (act) {
+      const per = analyze(act);
+      per.forEach((c, i) => { if (state.w[CATS[i].id]) c.inside.forEach(([lon, lat, cat, ni]) => dots.push({ type: "Feature", properties: { cat, name: P.names[ni], label: CATS[cat].label, icon: CATS[cat].icon }, geometry: { type: "Point", coordinates: [lon, lat] } })); });
+    }
+    map.getSource("dots").setData({ type: "FeatureCollection", features: dots });
+    const lg = document.getElementById("legend");
+    if (lg) {
+      lg.hidden = !act;
+      lg.innerHTML = act ? `<b>Within ${state.t} min of ${LETTERS[state.active]}</b>` + CATS.map((c, i) => state.w[c.id] ? `<span><i style="background:${HUES[i % HUES.length]}"></i>${c.label}</span>` : "").join("") : "";
+    }
+  }
+
+  function fit() {
+    if (!map || !state.locs.length) return;
+    const b = new maplibregl.LngLatBounds();
+    const r = radiusM(state.t);
+    state.locs.forEach((l) => circle(l.lat, l.lon, r).forEach((p) => b.extend(p)));
+    map.fitBounds(b, { padding: 40, maxZoom: 16, duration: 600 });
+  }
+
+  function initMap() {
+    map = new maplibregl.Map({
+      container: "map",
+      style: "https://tiles.openfreemap.org/styles/positron",
+      center: [-122.437, 37.765], zoom: 12.2, attributionControl: { compact: true },
+    });
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+    map.on("load", () => {
+      mapReady = true;
+      const palette = ["match", ["get", "cat"]];
+      CATS.forEach((c, i) => palette.push(i, HUES[i % HUES.length]));
+      palette.push("#888");
+      map.addSource("rings", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addSource("dots", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({ id: "ring-fill", type: "fill", source: "rings", paint: { "fill-color": ["get", "color"], "fill-opacity": ["case", ["==", ["get", "active"], 1], 0.10, 0.04] } });
+      map.addLayer({ id: "ring-line", type: "line", source: "rings", paint: { "line-color": ["get", "color"], "line-width": ["case", ["==", ["get", "active"], 1], 2, 1], "line-dasharray": [2, 1.5] } });
+      map.addLayer({ id: "dots", type: "circle", source: "dots", paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, 2.5, 16, 6], "circle-color": palette, "circle-stroke-color": "#fff", "circle-stroke-width": 1 } });
+      map.on("click", "dots", (e) => {
+        const f = e.features[0];
+        new maplibregl.Popup({ closeButton: false }).setLngLat(f.geometry.coordinates).setHTML(`${f.properties.icon} <b>${esc(f.properties.name)}</b><br><small>${esc(f.properties.label)}</small>`).addTo(map);
+      });
+      map.on("mouseenter", "dots", () => (map.getCanvas().style.cursor = "pointer"));
+      map.on("mouseleave", "dots", () => (map.getCanvas().style.cursor = ""));
+      map.on("click", (e) => {
+        if (map.queryRenderedFeatures(e.point, { layers: ["dots"] }).length) return;
+        addLoc(e.lngLat.lat, e.lngLat.lng, null);
+      });
+      render();
+      if (state.locs.length) fit();
+    });
+  }
+
+  // ---------- locations ----------
+  function nearestAddress(lat, lon) {
+    if (!A) return null;
+    let best = null, bd = 60; // only label if an address is within 60 m
+    const a = A.a, dLat = 0.001, dLon = 0.0013;
+    for (let i = 0, j = 0; i < a.length; i += 3, j++) {
+      const x = a[i + 1] / 1e5, y = a[i + 2] / 1e5;
+      if (Math.abs(y - lat) > dLat || Math.abs(x - lon) > dLon) continue;
+      const d = dist(lat, lon, y, x);
+      if (d < bd) { bd = d; best = j; }
+    }
+    return best == null ? null : `${A.nums[best]} ${A.streets[A.a[best * 3]]}`;
+  }
+  function addLoc(lat, lon, label) {
+    label = label || nearestAddress(lat, lon) || "Dropped pin";
+    if (state.locs.length >= MAX_LOCS) state.locs.pop();
+    state.locs.push({ lat, lon, label });
+    state.active = state.locs.length - 1;
+    render(); fit();
+  }
+
+  // ---------- address search ----------
+  let labels = null;
+  function buildIndex() {
+    labels = new Array(A.nums.length);
+    for (let j = 0; j < A.nums.length; j++) labels[j] = `${A.nums[j]} ${A.streets[A.a[j * 3]]}`.toLowerCase();
+  }
+  function search(q) {
+    q = q.trim().toLowerCase().replace(/\s+/g, " ");
+    if (q.length < 3 || !labels) return [];
+    const starts = [], contains = [];
+    for (let j = 0; j < labels.length && starts.length < 8; j++) {
+      const s = labels[j];
+      if (s.startsWith(q)) starts.push(j);
+      else if (contains.length < 8 && s.includes(q)) contains.push(j);
+    }
+    return starts.concat(contains).slice(0, 8);
+  }
+  let sel = -1, hits = [];
+  function showSuggest() {
+    const ul = $("#suggest");
+    if (!hits.length) { ul.hidden = true; return; }
+    ul.innerHTML = hits.map((j, n) => `<li role="option" data-j="${j}" aria-selected="${n === sel}">${esc(A.nums[j] + " " + A.streets[A.a[j * 3]])}</li>`).join("");
+    ul.hidden = false;
+  }
+  function pick(j) {
+    addLoc(A.a[j * 3 + 2] / 1e5, A.a[j * 3 + 1] / 1e5, `${A.nums[j]} ${A.streets[A.a[j * 3]]}`);
+    $("#q").value = ""; hits = []; sel = -1; showSuggest();
+  }
+
+  // ---------- URL state (shareable comparisons) ----------
+  function writeHash() {
+    const w = CATS.map((c) => state.w[c.id] || 0).join("");
+    const l = state.locs.map((x) => `${x.lat.toFixed(5)},${x.lon.toFixed(5)},${encodeURIComponent(x.label)}`).join(";");
+    history.replaceState(null, "", `#t=${state.t}&w=${w}${l ? "&l=" + l : ""}`);
+  }
+  function readHash() {
+    const h = new URLSearchParams(location.hash.slice(1));
+    if ([5, 10, 15].includes(+h.get("t"))) state.t = +h.get("t");
+    const w = h.get("w");
+    if (w && w.length === CATS.length) CATS.forEach((c, i) => (state.w[c.id] = Math.min(2, +w[i] || 0)));
+    const l = h.get("l");
+    if (l) state.locs = l.split(";").slice(0, MAX_LOCS).map((s) => { const [a, b, ...n] = s.split(","); return { lat: +a, lon: +b, label: decodeURIComponent(n.join(",")) || "Dropped pin" }; }).filter((x) => isFinite(x.lat) && isFinite(x.lon));
+  }
+
+  // ---------- events ----------
+  function bind() {
+    document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => { state.t = +b.dataset.t; syncSeg(); render(); fit(); }));
+    $("#prios").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; state.w[b.dataset.c] = +b.dataset.v; renderPrios(); render(); });
+    $("#results").addEventListener("click", (e) => {
+      const d = e.target.closest("[data-demo]");
+      if (d) { e.preventDefault(); const x = DEMOS[+d.dataset.demo]; addLoc(x.lat, x.lon, nearestAddress(x.lat, x.lon) || x.label); return; }
+      const rm = e.target.closest("[data-rm]");
+      if (rm) { state.locs.splice(+rm.dataset.rm, 1); state.active = Math.max(0, Math.min(state.active, state.locs.length - 1)); render(); return; }
+      const f = e.target.closest("[data-focus]");
+      if (f) { state.active = +f.dataset.focus; render(); const l = state.locs[state.active]; map && map.flyTo({ center: [l.lon, l.lat], zoom: 15 }); return; }
+      if (e.target.id === "share") {
+        navigator.clipboard?.writeText(location.href).then(() => (e.target.textContent = "Link copied ✓"), () => prompt("Copy this link:", location.href));
+      }
+    });
+    const q = $("#q");
+    let timer;
+    q.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { hits = search(q.value); sel = -1; showSuggest(); }, 120); });
+    q.addEventListener("keydown", (e) => {
+      if (!hits.length) return;
+      if (e.key === "ArrowDown") { sel = (sel + 1) % hits.length; showSuggest(); e.preventDefault(); }
+      else if (e.key === "ArrowUp") { sel = (sel - 1 + hits.length) % hits.length; showSuggest(); e.preventDefault(); }
+      else if (e.key === "Enter") { pick(hits[Math.max(0, sel)]); e.preventDefault(); }
+      else if (e.key === "Escape") { hits = []; showSuggest(); }
+    });
+    $("#suggest").addEventListener("mousedown", (e) => { const li = e.target.closest("li"); if (li) { e.preventDefault(); pick(+li.dataset.j); } });
+    q.addEventListener("blur", () => setTimeout(() => { hits = []; showSuggest(); }, 150));
+  }
+  function syncSeg() { document.querySelectorAll(".seg button").forEach((b) => b.setAttribute("aria-checked", +b.dataset.t === state.t)); }
+
+  // ---------- boot ----------
+  async function boot() {
+    P = await fetch("data/places.json").then((r) => r.json());
+    CATS = P.cats;
+    $("#rel").textContent = P.release;
+    readHash(); syncSeg(); renderPrios(); bind();
+    if (typeof maplibregl !== "undefined") initMap(); else render();
+    render();
+    try {
+      A = await fetch("data/addresses.json").then((r) => r.json());
+      buildIndex();
+      $("#q").disabled = false;
+      $("#loadmsg").textContent = `${A.nums.length.toLocaleString()} San Francisco addresses`;
+      // relabel dropped pins now that addresses are available
+      state.locs.forEach((l) => { if (l.label === "Dropped pin") l.label = nearestAddress(l.lat, l.lon) || l.label; });
+      render();
+    } catch (e) {
+      $("#loadmsg").textContent = "Address search failed to load. You can still click the map.";
+    }
+  }
+  boot().catch((e) => { $("#results").innerHTML = `<div class="empty"><p>Couldn't load the places data (${esc(e.message)}). Please refresh.</p></div>`; });
+})();

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Walkfit SF: what's within walking distance?</title>
+  <meta name="description" content="Moving to San Francisco? Compare addresses by what you can actually walk to: groceries, pharmacy, gym, parks and more. Built on Overture Maps open data.">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="map" aria-label="Map of San Francisco"></div>
+  <div id="legend" hidden></div>
+
+  <aside id="panel">
+    <header>
+      <h1>Walkfit <span>SF</span></h1>
+      <p class="tag">Picking a place to live? See what you can walk to from each address, then compare them side by side.</p>
+    </header>
+
+    <section class="search">
+      <label for="q" class="lbl">Add an address <small>(or click the map)</small></label>
+      <div class="searchbox">
+        <input id="q" type="search" autocomplete="off" placeholder="e.g. 1355 Market St" disabled>
+        <ul id="suggest" role="listbox" hidden></ul>
+      </div>
+      <p id="loadmsg" class="hint">Loading San Francisco addresses…</p>
+    </section>
+
+    <section class="controls">
+      <span class="lbl">Walking time</span>
+      <div class="seg" role="radiogroup" aria-label="Walking time">
+        <button role="radio" data-t="5">5 min</button>
+        <button role="radio" data-t="10">10 min</button>
+        <button role="radio" data-t="15">15 min</button>
+      </div>
+    </section>
+
+    <section>
+      <details id="prio">
+        <summary class="lbl">What matters to you <small>(tap to change)</small></summary>
+        <ul id="prios"></ul>
+      </details>
+    </section>
+
+    <section id="results" aria-live="polite">
+      <div class="empty">
+        <p><b>Start with an address you're considering.</b> Add up to three to compare.</p>
+        <p class="hint">Try: <a href="#" data-demo="0">Mission Dolores</a> · <a href="#" data-demo="1">Sunset District</a> · <a href="#" data-demo="2">SoMa</a></p>
+      </div>
+    </section>
+
+    <footer>
+      Walking times are estimates: straight-line distance × 1.3 at 4.8 km/h. Walk fit: each category scores 100% if the nearest one is ≤5 min away, 0% at ≥20 min; must-haves count 3× a nice-to-have.
+      Places © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a>,
+      release <span id="rel"></span>. Basemap © <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © OpenStreetMap contributors.
+    </footer>
+  </aside>
+
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
