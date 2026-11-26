@@ -12,7 +12,7 @@ The real question when choosing between two or three places is: **what's missing
 
 ## How it works
 
-- **Search any SF address** (225,716 addresses from Overture's `addresses` theme) or click the map.
+- **Search by street or address** (225,716 addresses from Overture's `addresses` theme), or click the map. Typing just a street ("turk", "19th avenue") lets you pick a block, since you often know the block before the exact address.
 - **Choose a walking time** (5 / 10 / 15 min) and **mark each category** Must / Nice / Skip.
 - For each address you get:
   - the nearest place in each category, with its walking time;

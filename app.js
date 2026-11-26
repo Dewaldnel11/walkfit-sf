@@ -222,32 +222,97 @@
   }
 
   // ---------- address search ----------
-  let labels = null;
+  // Street-first search: "turk", "Turk Street", "500 turk", "500 Turk St".
+  // No house number -> pick a street, then a block ("500 block of Turk St").
+  const SUFFIX = { street: "st", avenue: "ave", av: "ave", boulevard: "blvd", drive: "dr", road: "rd", place: "pl",
+    terrace: "ter", court: "ct", lane: "ln", alley: "aly", highway: "hwy", parkway: "pkwy", circle: "cir", square: "sq", way: "way" };
+  const norm = (s) => s.toLowerCase().replace(/['’]/g, "").replace(/[.,#]/g, " ").replace(/\s+/g, " ").trim()
+    .split(" ").map((w) => SUFFIX[w] || w).join(" ");
+  let streetNorm = null, streetFlat = null, streetRange = null; // streetRange[s] = [firstAddrIndex, endIndex)
   function buildIndex() {
-    labels = new Array(A.nums.length);
-    for (let j = 0; j < A.nums.length; j++) labels[j] = `${A.nums[j]} ${A.streets[A.a[j * 3]]}`.toLowerCase();
-  }
-  function search(q) {
-    q = q.trim().toLowerCase().replace(/\s+/g, " ");
-    if (q.length < 3 || !labels) return [];
-    const starts = [], contains = [];
-    for (let j = 0; j < labels.length && starts.length < 8; j++) {
-      const s = labels[j];
-      if (s.startsWith(q)) starts.push(j);
-      else if (contains.length < 8 && s.includes(q)) contains.push(j);
+    streetNorm = A.streets.map(norm);
+    streetFlat = streetNorm.map((s) => s.replace(/ /g, ""));
+    streetRange = A.streets.map(() => [Infinity, -1]);
+    for (let j = 0; j < A.nums.length; j++) {
+      const r = streetRange[A.a[j * 3]];
+      if (j < r[0]) r[0] = j;
+      r[1] = j + 1;
     }
-    return starts.concat(contains).slice(0, 8);
+  }
+  const numOf = (j) => parseInt(A.nums[j], 10) || 0;
+  const label = (j) => `${A.nums[j]} ${A.streets[A.a[j * 3]]}`;
+  function matchStreets(q) {
+    if (!q) return [];
+    const starts = [], words = [], contains = [], qf = q.replace(/ /g, "");
+    streetNorm.forEach((s, i) => {
+      if (s.startsWith(q) || streetFlat[i].startsWith(qf)) starts.push(i);
+      else if (s.includes(" " + q)) words.push(i);
+      else if (qf.length >= 3 && streetFlat[i].includes(qf)) contains.push(i);
+    });
+    const size = (i) => streetRange[i][1] - streetRange[i][0];
+    return [...starts.sort((x, y) => size(y) - size(x)), ...words, ...contains];
+  }
+  function blocks(s) {
+    const [lo, hi] = streetRange[s], out = new Map();
+    for (let j = lo; j < hi; j++) {
+      const b = Math.floor(numOf(j) / 100) * 100;
+      if (!out.has(b)) out.set(b, []);
+      out.get(b).push(j);
+    }
+    return [...out].sort((x, y) => x[0] - y[0]).map(([b, js]) => ({ type: "block", s, b, j: js[Math.floor(js.length / 2)], n: js.length }));
+  }
+  function search(raw) {
+    if (!streetNorm) return [];
+    const q = norm(raw);
+    if (q.length < 2) return [];
+    // "24th st" is a street; "500 24th st" / "500 turk" are a house number + street
+    const ordinal = /^\d+(st|nd|rd|th)\b/.test(q);
+    const m = ordinal ? null : q.match(/^(\d+[a-z]?)(?:\s+(.*))?$/);
+    if (m) {
+      const num = m[1], ss = m[2] ? matchStreets(m[2]).slice(0, 12) : [];
+      const exact = [], near = [];
+      for (const s of ss) {
+        const [lo, hi] = streetRange[s];
+        for (let j = lo; j < hi; j++) {
+          const n = A.nums[j].toLowerCase();
+          if (n === num) exact.push({ type: "addr", j });
+          else if (n.startsWith(num) && near.length < 8) near.push({ type: "addr", j });
+        }
+      }
+      const res = [...exact, ...near].slice(0, 8);
+      if (!res.length && ss.length) return [{ type: "hint", s: ss[0], msg: `No ${num} on ${A.streets[ss[0]]}. Pick a block:` }, ...blocks(ss[0])];
+      return res;
+    }
+    const ss = matchStreets(q);
+    const one = ss.length === 1 || (ss.length && streetNorm[ss[0]] === q);
+    if (one) return [{ type: "hint", s: ss[0] }, ...blocks(ss[0])];
+    return ss.slice(0, 8).map((s) => ({ type: "street", s }));
   }
   let sel = -1, hits = [];
+  function hitHtml(h) {
+    if (h.type === "addr") return esc(label(h.j));
+    if (h.type === "street") {
+      const [lo, hi] = streetRange[h.s];
+      return `<b>${esc(A.streets[h.s])}</b> <small>${numOf(lo)}–${numOf(hi - 1)} · pick a block</small>`;
+    }
+    if (h.type === "hint") return `<small>${esc(h.msg || A.streets[h.s] + ": pick a block, or type a house number")}</small>`;
+    return `${h.b}–${h.b + 99} block of ${esc(A.streets[h.s])} <small>${h.n} address${h.n === 1 ? "" : "es"}</small>`;
+  }
   function showSuggest() {
     const ul = $("#suggest");
     if (!hits.length) { ul.hidden = true; return; }
-    ul.innerHTML = hits.map((j, n) => `<li role="option" data-j="${j}" aria-selected="${n === sel}">${esc(A.nums[j] + " " + A.streets[A.a[j * 3]])}</li>`).join("");
+    ul.innerHTML = hits.map((h, n) => `<li role="option" data-n="${n}" class="${h.type}" aria-selected="${n === sel}">${hitHtml(h)}</li>`).join("");
     ul.hidden = false;
+    const on = ul.querySelector('[aria-selected="true"]');
+    on && on.scrollIntoView({ block: "nearest" });
   }
-  function pick(j) {
-    addLoc(A.a[j * 3 + 2] / 1e5, A.a[j * 3 + 1] / 1e5, `${A.nums[j]} ${A.streets[A.a[j * 3]]}`);
-    $("#q").value = ""; hits = []; sel = -1; showSuggest();
+  function pick(h) {
+    const q = $("#q");
+    if (!h || h.type === "hint") return;
+    if (h.type === "street") { q.value = A.streets[h.s] + " "; hits = search(q.value); sel = -1; showSuggest(); q.focus(); return; }
+    const j = h.j;
+    addLoc(A.a[j * 3 + 2] / 1e5, A.a[j * 3 + 1] / 1e5, h.type === "block" ? `${h.b} block of ${A.streets[h.s]}` : label(j));
+    q.value = ""; hits = []; sel = -1; showSuggest();
   }
 
   // ---------- URL state (shareable comparisons) ----------
@@ -287,11 +352,12 @@
       if (!hits.length) return;
       if (e.key === "ArrowDown") { sel = (sel + 1) % hits.length; showSuggest(); e.preventDefault(); }
       else if (e.key === "ArrowUp") { sel = (sel - 1 + hits.length) % hits.length; showSuggest(); e.preventDefault(); }
-      else if (e.key === "Enter") { pick(hits[Math.max(0, sel)]); e.preventDefault(); }
+      else if (e.key === "Enter") { pick(hits[sel >= 0 ? sel : hits.findIndex((h) => h.type !== "hint")]); e.preventDefault(); }
       else if (e.key === "Escape") { hits = []; showSuggest(); }
     });
-    $("#suggest").addEventListener("mousedown", (e) => { const li = e.target.closest("li"); if (li) { e.preventDefault(); pick(+li.dataset.j); } });
-    q.addEventListener("blur", () => setTimeout(() => { hits = []; showSuggest(); }, 150));
+    $("#suggest").addEventListener("mousedown", (e) => { const li = e.target.closest("li"); if (li) { e.preventDefault(); pick(hits[+li.dataset.n]); } });
+    q.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== q) { hits = []; showSuggest(); } }, 150));
+    q.addEventListener("focus", () => { if (q.value.trim()) { hits = search(q.value); showSuggest(); } });
   }
   function syncSeg() { document.querySelectorAll(".seg button").forEach((b) => b.setAttribute("aria-checked", +b.dataset.t === state.t)); }
 
