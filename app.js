@@ -663,9 +663,12 @@
     // add our layers as soon as the style is ready (the "load" event waits for every tile in the tilted view)
     map.once("style.load", () => {
       mapReady = true;
-      map.addLayer({ id: "buildings-3d", type: "fill-extrusion", source: "openmaptiles", "source-layer": "building", minzoom: 13,
-        paint: { "fill-extrusion-color": "#dcdcd8", "fill-extrusion-height": ["coalesce", ["get", "render_height"], 8],
-          "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0], "fill-extrusion-opacity": 0.9 } }, firstSymbolLayer());
+      map.addLayer({ id: "buildings-3d", type: "fill-extrusion", source: "openmaptiles", "source-layer": "building", minzoom: 12,
+        // buildings grow out of the ground and fade in with zoom, so the 3D -> 2D intro (and zooming) is smooth, not a pop
+        paint: { "fill-extrusion-color": "#dcdcd8",
+          "fill-extrusion-height": ["interpolate", ["linear"], ["zoom"], 12, 0, 14.5, ["coalesce", ["get", "render_height"], 8]],
+          "fill-extrusion-base": ["interpolate", ["linear"], ["zoom"], 12, 0, 14.5, ["coalesce", ["get", "render_min_height"], 0]],
+          "fill-extrusion-opacity": ["interpolate", ["linear"], ["zoom"], 12, 0, 13.5, 0.9] } }, firstSymbolLayer());
       map.addSource("mask", { type: "geojson", data: EMPTY });
       map.addLayer({ id: "mask", type: "fill", source: "mask", paint: { "fill-color": "#1C2A2D", "fill-opacity": 0.16, "fill-opacity-transition": { duration: 450 } } }, firstSymbolLayer());
       map.addSource("cells", { type: "geojson", data: EMPTY, promoteId: "k" });
@@ -724,11 +727,11 @@
       render();
       // intro: hold the 3D view a moment, then fly down to the flat 2D map
       setTimeout(() => {
-        setTimeout(() => (introDone = true), 3300);
+        setTimeout(() => (introDone = true), 4300);
         if (state.view === "areas" && state.detail) { const c = AR.cells[state.detail.k]; map.flyTo({ center: [c.lon, c.lat], zoom: 15.2, pitch: 0, bearing: 0, padding: pad(), duration: 3000 }); return; }
         if (state.view === "compare" && state.locs.length) { map.easeTo({ pitch: 0, bearing: 0, duration: 2200 }); setTimeout(fit, 2250); return; }
         const cam = map.cameraForBounds(state.view === "areas" && ranked.length ? ranked.reduce((b, r) => b.extend([AR.cells[r.k].lon, AR.cells[r.k].lat]), new maplibregl.LngLatBounds()) : SF, { padding: pad() });
-        map.flyTo({ ...cam, pitch: 0, bearing: 0, duration: 3200, curve: 1.2, essential: true });
+        map.flyTo({ ...cam, pitch: 0, bearing: 0, duration: 4200, curve: 1.1, easing: (t) => 1 - Math.pow(1 - t, 3), essential: true });
       }, 700);
     });
   }
