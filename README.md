@@ -2,7 +2,7 @@
 
 **Moving to San Francisco? Tell Walkfit what you do day to day, and it shows the 10 neighborhoods where those things are a short walk away, then lets you check the actual addresses you're considering.**
 
-**Live:** _(deployed URL goes here)_ · Printable versions: [docs/README.pdf](docs/README.pdf) and [docs/how-it-works.pdf](docs/how-it-works.pdf)
+Printable versions: [docs/README.pdf](docs/README.pdf) and [docs/how-it-works.pdf](docs/how-it-works.pdf)
 
 ![Top areas for "working out + going out"](docs/top-areas.jpg)
 
