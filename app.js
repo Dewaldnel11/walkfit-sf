@@ -319,6 +319,15 @@
     x1 += dx; x2 -= dx; y1 += dy; y2 -= dy;
     return [[x1, y1], [x2, y1], [x2, y2], [x1, y2], [x1, y1]];
   }
+  // the same block turned to its local street grid (cell.r, from scripts/orient.py), so it lines up with the buildings
+  function cellPolyAligned(cell) {
+    const [x1, y1, x2, y2] = cell.b, cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
+    const kx = Math.cos((cy * Math.PI) / 180), a = ((cell.r || 0) * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+    return cellPoly(cell).map(([x, y]) => {
+      const mx = (x - cx) * kx, my = y - cy;                   // to a locally square frame
+      return [cx + (mx * c - my * s) / kx, cy + mx * s + my * c];
+    });
+  }
   function renderPrios() {
     $("#prios").innerHTML = CATS.map((c) => {
       const w = state.w[c.id] || 0;
@@ -580,14 +589,19 @@
     map.getSource("mask").setData(EMPTY);
     areaMarkers.forEach((m) => m.remove()); areaMarkers = [];
     map.setLayoutProperty("cells", "visibility", heat ? "visible" : "none");
+    // only a handful of blocks in step 2, so they stay strong until you zoom right in
+    map.setPaintProperty("cells", "fill-extrusion-opacity", ["interpolate", ["linear"], ["zoom"], 12.5, ar ? 0.95 : 0.85, 14, ar ? 0.8 : 0.45, 15, 0]);
     const lg = $("#legend");
     if (heat && AR) {
       const fk = ar && state.focus != null && ranked[state.focus] ? ranked[state.focus].k : -1;
       const dk = state.detail ? state.detail.k : fk;
-      const ck = state.picks.join() + "|" + dk;
+      // step 1 previews the whole city; from step 2 on, only the ranked blocks stay on the map
+      const only = ar ? new Set(ranked.map((r) => r.k).concat(state.detail ? [state.detail.k] : [])) : null;
+      const ck = state.picks.join() + "|" + dk + "|" + (only ? [...only].join() : "all");
       if (ck !== cellsKey) {
         cellsKey = ck;
-        const feats = AR.cells.map((c, k) => ({ type: "Feature", properties: { k, s: cellScore(c, state.picks), h: AR.hoods[c.h], f: k === dk ? 1 : 0 }, geometry: { type: "Polygon", coordinates: [cellPoly(c, 0.92)] } }));
+        const feats = [];
+        AR.cells.forEach((c, k) => { if (!only || only.has(k)) feats.push({ type: "Feature", properties: { k, s: cellScore(c, state.picks), h: AR.hoods[c.h], f: k === dk ? 1 : 0, t: only ? 1 : 0 }, geometry: { type: "Polygon", coordinates: [only ? cellPolyAligned(c) : cellPoly(c, 0.92)] } }); });
         map.getSource("cells").setData({ type: "FeatureCollection", features: feats });
       }
       areaMarkers = !ar || state.detail ? [] : ranked.map((r, n) => {
@@ -600,7 +614,8 @@
         return new maplibregl.Marker({ element: el }).setLngLat([c.lon, c.lat]).addTo(map);
       });
       lg.hidden = !!(ar && state.detail);
-      lg.innerHTML = `<b>Match</b><div class="ramp"></div><div class="ramp-l"><span>0</span><span>100</span></div>`;
+      lg.innerHTML = ar ? `<b>Your top ${ranked.length}</b><div class="ramp-l"><span>Numbered blocks · click to explore</span></div>`
+        : `<b>Match</b><div class="ramp"></div><div class="ramp-l"><span>0</span><span>100</span></div>`;
     } else lg.hidden = true;
     markers.forEach((m) => m.remove()); markers = [];
     map.getSource("spots").setData(EMPTY);
@@ -739,6 +754,7 @@
       // single-hue teal columns: darker and taller = better match; the hovered or selected block is amber
       map.addLayer({ id: "cells", type: "fill-extrusion", source: "cells", paint: {
         "fill-extrusion-color": ["case", ["==", ["get", "f"], 1], "#F2A93B", ["boolean", ["feature-state", "hover"], false], "#F2A93B",
+          ["==", ["get", "t"], 1], "#0E5A5C",                                  // step 2: the top blocks, one solid teal
           ["interpolate", ["linear"], ["get", "s"], 0, "#E3F0EE", 50, "#A9D3CE", 75, "#5FAFA6", 90, "#2A8079", 98, "#0E4B4C"]],
         "fill-extrusion-height": ["+", 6, ["*", 650, ["^", ["/", ["get", "s"], 100], 4]]],
         "fill-extrusion-base": 0,
@@ -1186,8 +1202,9 @@
 
   // ---------- boot ----------
   async function boot() {
-    [P, AR] = await Promise.all([fetch("data/places.json").then((r) => r.json()), fetch("data/areas.json").then((r) => r.json())]);
-    fetch("data/homes.json").then((r) => r.json()).then((h) => { H = h; if (state.detail && state.detail.mode === "homes") render(); }).catch(() => {});
+    const NOCACHE = { cache: "no-cache" };   // revalidate data (cheap 304s) so a rebuilt file is never stale
+    [P, AR] = await Promise.all([fetch("data/places.json", NOCACHE).then((r) => r.json()), fetch("data/areas.json", NOCACHE).then((r) => r.json())]);
+    fetch("data/homes.json", NOCACHE).then((r) => r.json()).then((h) => { H = h; if (state.detail && state.detail.mode === "homes") render(); }).catch(() => {});
     CATS = P.cats;
     CATS.forEach((c) => (c.icon = ""));  // typographic UI: no emoji
     $("#rel").textContent = P.release;
@@ -1198,7 +1215,7 @@
     if (typeof maplibregl !== "undefined") initMap();
     render();
     try {
-      A = await fetch("data/addresses.json").then((r) => r.json());
+      A = await fetch("data/addresses.json", NOCACHE).then((r) => r.json());
       buildIndex();
       $("#q").disabled = false;
       if (!$("#addr-sheet").hidden) renderSheet();

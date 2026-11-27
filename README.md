@@ -12,9 +12,9 @@ _(Dewald: rewrite this in your own words.)_ I'm planning a move to San Francisco
 
 **1. What do you do most?** Tap up to three activity bubbles: going out, eating out, coffee runs, working out, walks & parks, commuting, cooking at home, quick errands, pharmacy runs, laundry, doctor visits, school run. The map shades the city live as you pick.
 
-**2. Your top 10 areas.** A ranked list of neighborhoods, each with a 0–100 match and the reasons ("34 bars within 10 min · nearest 1 min"). The heat map shows every block, and numbered pins mark the top 10.
+**2. Your top 10 areas.** A ranked list of neighborhoods, each with a 0–100 match and the reasons ("34 bars within 10 min · nearest 1 min"). While you pick, the heat map shades every block. Once the list appears, every other block disappears and only the top 10 stay on the map: solid teal, numbered to match the list, and turned to their local street grid (SoMa's blocks sit at 45°, the Western Addition's at about 9°), so each one lines up with the buildings it covers.
 
-**Click any block, or any of the top 10.** The map zooms in, and the colour blocks fade so the streets take over. The panel lists the **top 10 spots for your picks within a 10-minute walk**, marked on the map with letter codes inside the triangulated walk area. Clicking a row selects the same place on the map, and the reverse.
+**Click any of the top 10.** The map zooms in, and the colour blocks fade so the streets take over. The panel lists the **top 10 spots for your picks within a 10-minute walk**, marked on the map with letter codes inside the triangulated walk area. Clicking a row selects the same place on the map, and the reverse.
 
 **Then switch to Homes.** The same area now lists **apartment buildings and leasing offices (Rent)** or **condo buildings and agents (Buy)** from Overture places, with phone numbers and websites. One-tap **Zillow and Craigslist** searches are pre-filled for that neighborhood. Overture has no live listings, and listing sites don't allow scraping, so this hands off to them instead.
 
@@ -65,6 +65,7 @@ BBOX=-122.517,37.707,-122.355,37.833
 .venv/bin/overturemaps download --bbox=$BBOX -f geoparquet -t division -o raw/division.parquet
 .venv/bin/python scripts/extract.py
 .venv/bin/python scripts/areas.py
+.venv/bin/python scripts/orient.py
 ```
 
 ## Stack
@@ -108,4 +109,5 @@ Run locally: `python3 -m http.server`, then open http://localhost:8000.
 - `index.html`, `style.css`, `app.js`: the app; `lib.js`: pure logic shared with tests; `vendor/`: MapLibre GL 4.7.1 and d3-delaunay 6.0.4
 - `scripts/extract.py`: Overture → places and addresses JSON
 - `scripts/areas.py`: block grid and access pre-computation
+- `scripts/orient.py`: street-grid angle per block (principal axis of each street's addresses, folded modulo 90°)
 - `data/`: generated files, committed so the site works without a build
