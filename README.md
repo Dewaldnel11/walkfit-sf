@@ -2,7 +2,7 @@
 
 **Moving to San Francisco? Tell Walkfit what you do day to day, and it shows the 10 neighborhoods where those things are a short walk away, then lets you check the actual addresses you're considering.**
 
-Printable versions: [docs/README.pdf](docs/README.pdf) and [docs/how-it-works.pdf](docs/how-it-works.pdf)
+Printable versions: [docs/README.pdf](docs/README.pdf) and [docs/how-it-works.pdf](docs/how-it-works.pdf).
 
 ![Top areas for "working out + going out"](docs/top-areas.jpg)
 
@@ -55,7 +55,7 @@ node --test tests/            # logic tests
 python3 tests/test_data.py    # data invariants
 ```
 
-[docs/how-it-works.md](docs/how-it-works.md) covers the ranking maths, the walk-area mesh, block orientation, the data pipeline and rebuild steps, design decisions and accessibility.
+[docs/how-it-works.pdf](docs/how-it-works.pdf) covers the ranking maths, the walk-area mesh, block orientation, the data pipeline and rebuild steps, design decisions and accessibility.
 
 ## Next
 
@@ -72,7 +72,7 @@ python3 tests/test_data.py    # data invariants
   - `scripts/areas.py`: the block grid and access stats.
   - `scripts/orient.py`: each block's street-grid angle.
 - **Data:** `data/` holds the generated files, committed so the site runs without a build.
-- **Docs:** `docs/` holds the screenshots and how-it-works.
+- **Docs:** `docs/` holds the screenshots and the PDF versions of this README and how-it-works.
 
 Data © Overture Maps Foundation:
 - places: CDLA-Permissive-2.0, Apache-2.0 and CC0;
