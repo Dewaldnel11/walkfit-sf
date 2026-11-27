@@ -1,4 +1,4 @@
-/* Walkfit SF: brutalist and minimal. White, black, greys. Hairlines, a mono for labels, no ornament. */
+/* Walkfit SF: brutalist and minimal. Paper, ink, one teal, one amber. Hairlines, a mono for labels, no ornament. */
 :root {
   /* "Bay teal + fog + one amber": calm, trustworthy, warm. Teal = next step / focus, amber = your selection & homes. */
   --bg: #FBFAF7;          /* warm paper */
@@ -327,10 +327,13 @@ h1 span { color: var(--accent); }
 .dotpop .maplibregl-popup-close-button { font-size: 16px; padding: 2px 6px; color: var(--g3); }
 #legend-sel { position: fixed; left: 50%; transform: translateX(-50%); bottom: 34px; z-index: 3; background: var(--bg); border: 1px solid var(--ink); padding: 8px 12px; font-size: 13px; display: flex; align-items: center; gap: 8px; box-shadow: 0 8px 24px -10px rgba(28,42,45,.3); }
 #legend-sel[hidden] { display: none; }
+/* desktop: centre in the part of the map the panel doesn't cover */
+@media (min-width: 901px) { #legend-sel { left: calc(50% + (var(--panel-w) + 16px) / 2); white-space: nowrap; } }
+.hint.nudge { color: var(--select-text); }
 #legend-sel i { width: 10px; height: 10px; border-radius: 50%; }
 #legend-sel .back { margin-left: 6px; }
 @media (max-width: 900px) { #legend-sel { top: 8px; bottom: auto; max-width: calc(100vw - 120px); font-size: 12px; } }
-.dotpop .modes { font: 500 11px var(--mono); color: var(--accent); margin-top: 4px; }
+.dotpop .modes { font: 500 11px var(--mono); color: var(--accent); margin-top: 4px; white-space: nowrap; }
 .dotpop .tip { font-size: 11px; opacity: .8; }
 
 /* ---------- share, hint, keyboard focus ---------- */

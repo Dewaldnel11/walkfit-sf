@@ -14,11 +14,11 @@ _(Dewald: rewrite this in your own words.)_ I'm planning a move to San Francisco
 
 **2. Your top 10 areas.** A ranked list of neighborhoods, each with a 0–100 match and the reasons ("34 bars within 10 min · nearest 1 min"). The heat map shows every block, and numbered pins mark the top 10.
 
-**Click any block, or any of the top 10.** The map zooms in, and the colour blocks fade so the streets take over. The panel lists the **top 10 spots for your picks within a 10-minute walk**, numbered on the map inside the triangulated walk area.
+**Click any block, or any of the top 10.** The map zooms in, and the colour blocks fade so the streets take over. The panel lists the **top 10 spots for your picks within a 10-minute walk**, marked on the map with letter codes inside the triangulated walk area. Clicking a row selects the same place on the map, and the reverse.
 
 **Then switch to Homes.** The same area now lists **apartment buildings and leasing offices (Rent)** or **condo buildings and agents (Buy)** from Overture places, with phone numbers and websites. One-tap **Zillow and Craigslist** searches are pre-filled for that neighborhood. Overture has no live listings, and listing sites don't allow scraping, so this hands off to them instead.
 
-**3. Check addresses.** "Check addresses here" drops a pin in that neighborhood and carries your picks over as must-haves. Search by street or address: typing just "turk" lets you pick a block. Compare up to three places side by side. The URL holds the whole comparison, so you can send it to a partner or roommate.
+**3. Check addresses.** "Check addresses here" drops a pin in that neighborhood and carries your picks over as must-haves. Search by street or address: typing just "turk" lets you pick a block. Compare up to five places side by side. The URL holds the whole comparison, so you can send it to a partner or roommate.
 
 ### The ranking
 
@@ -29,7 +29,7 @@ _(Dewald: rewrite this in your own words.)_ I'm planning a move to San Francisco
 - **80% of the match is access, 20% is how residential the block is** (address count). Without that, office districts with lots of bars and gyms (the Financial District, Rincon Hill) outranked the neighborhoods people actually live in.
 - Each neighborhood appears once, shown by its best block.
 
-Sanity check: *going out + working out + cooking at home* gives Duboce Triangle, Lower Haight, the Mission, the Castro and Hayes Valley. *School run + walks & parks* gives Cole Valley, the Mission and Inner Richmond.
+Sanity check, from the committed data: *going out + working out* gives Duboce Triangle, Lower Haight, Hayes Valley and the Mission at the top. Adding *cooking at home* moves Nob Hill, North Beach and Chinatown to the front, because Overture lists many small grocers there. *School run + walks & parks* leads with the Mission, North Beach, Chinatown, Russian Hill and Potrero Hill. The top scores sit within a point or two of each other, so read the list as a shortlist, not a strict order.
 
 **Address walk fit (step 3):** each category scores 100% if the nearest one is ≤5 min away and 0% at ≥20 min. Must-haves weigh 3×, nice-to-haves 1×.
 
@@ -83,7 +83,7 @@ Run locally: `python3 -m http.server`, then open http://localhost:8000.
   - These are honest estimates, not turn-by-turn routing. Hills, one-way streets, traffic and parking aren't modelled. The next step is routing on Overture `transportation` segments, possibly in Rust compiled to WebAssembly.
 - **Neighborhood labels are approximate.** Blocks take the name of the nearest Overture neighborhood point, because Overture has polygons for only a few SF neighborhoods. Near a boundary a block can carry the neighbor's name.
 - **Parks are points**, so a large park reads as farther away than its edge. Next step: park polygons from `base/land_use`.
-- **Homes are buildings and contacts, not live listings.** No free listing feed allows reuse, so the app shows what Overture knows (buildings, managers, agents) and links out to Zillow and Craigslist for live inventory.
+- **Homes are buildings and contacts, not live listings.** No free listing feed allows reuse, so the app shows what Overture knows (buildings, managers, agents) and links out to Zillow and Craigslist for live inventory. Homes aren't nodes in the walking mesh, so their walk times are straight-line distance × 1.3, and Overture's building/agent tags are sometimes wrong.
 - **No rent, safety or noise.** Those matter, but they aren't in Overture and I didn't want to mix in sources I couldn't verify. The ranking says what it measures.
 - **Data quality varies.** A few places are mislocated. Filtering on confidence removes most of them; a "report a wrong place" link would be next.
 - **San Francisco only.** Both scripts take a bounding box, so another city is a data job, not a code job.
@@ -92,8 +92,9 @@ Run locally: `python3 -m http.server`, then open http://localhost:8000.
 
 - `node --test tests/` runs unit tests for search parsing, percentile ranking, mesh shortest paths and walk-fit scoring. These live in `lib.js`, which the app shares.
 - `python3 tests/test_data.py` checks invariants on the generated data: coordinates inside SF, category counts, known neighborhoods present, and known mis-tags filtered out.
-- Map libraries are hosted with the app (`vendor/`), so no third-party CDN is needed at runtime. The app has no tracking or analytics. Recent views stay in your browser.
-- Accessibility: list rows are keyboard-operable (Enter/Space), focus is visible, text contrast is AA, `prefers-reduced-motion` is respected, and every map interaction has a list equivalent.
+- Map libraries are hosted with the app (`vendor/`). The remaining third-party requests at runtime are the OpenFreeMap basemap tiles and two Google Fonts (Inter, IBM Plex Mono), which fall back to system fonts. The app has no tracking or analytics. Recent views stay in your browser.
+- Not covered by automated tests: the map layer and the walk-area mesh construction in `app.js` (checked by hand in the browser).
+- Accessibility: list rows are keyboard-operable (Enter/Space), the address search is an ARIA combobox, focus is visible, text contrast is AA, and `prefers-reduced-motion` is respected (including the opening camera move). The ranked areas, top spots and addresses all have list equivalents; the map pins themselves are mouse/touch only.
 
 ## How I'd extend it
 

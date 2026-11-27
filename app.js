@@ -14,7 +14,6 @@
   // one/two-letter codes shown on map markers and in the key
   const CAT_CODE = { grocery: "G", corner: "Q", pharmacy: "Rx", coffee: "C", food: "R", bar: "B", gym: "F", park: "P", laundry: "L", clinic: "D", school: "S", transit: "T" };
   const CAT_KEY = { grocery: "Groceries", corner: "Quick errands", pharmacy: "Pharmacy", coffee: "Coffee", food: "Restaurants", bar: "Bars", gym: "Fitness", park: "Parks", laundry: "Laundry", clinic: "Doctor", school: "Schools", transit: "Transit" };
-  const HUES = ["#5E9A6A", "#A39A4A", "#C0605A", "#957055", "#D4874E", "#8E6BA8", "#4F7FB0", "#7AA35F", "#6F98A8", "#B86A8A", "#C9A23A", "#5C6670"];
   const DEFAULT_W = { grocery: 2, pharmacy: 2, coffee: 1, food: 1, gym: 1, park: 1, laundry: 1, clinic: 1, transit: 1, corner: 1, bar: 0, school: 0 };
   const DEMOS = [
     { lat: 37.75962, lon: -122.42702, label: "Mission Dolores" },
@@ -103,7 +102,7 @@
   function renderCompare() {
     const box = $("#results");
     if (!state.locs.length) {
-      box.innerHTML = `<div class="empty"><p><b>Start with an address you're considering.</b> Add up to three to compare.</p>
+      box.innerHTML = `<div class="empty"><p><b>Start with an address you're considering.</b> Add up to five to compare side by side.</p>
         <p class="hint">Try: ${DEMOS.map((d, i) => `<a href="#" data-demo="${i}">${d.label}</a>`).join(" · ")}</p></div>`;
       return;
     }
@@ -156,7 +155,6 @@
     $("#chips").innerHTML = ORDER.filter(catById).map((id) => {
       const on = state.picks.includes(id), full = !on && state.picks.length >= MAX_PICKS;
       const [icon, text] = ACTIVITY[id];
-      const hue = HUES[CATS.findIndex((c) => c.id === id) % HUES.length];
       return `<button class="chip" data-pick="${id}" aria-pressed="${on}" ${full ? 'aria-disabled="true"' : ""}>
         <span class="ic">${on ? state.picks.indexOf(id) + 1 : ""}</span>${text}<i class="sw" style="background:${CAT_COLOR[id]}"></i></button>`;
     }).join("");
@@ -258,15 +256,16 @@
     const o = { lat: cell.lat, lon: cell.lon };
     return within(cell.lat, cell.lon, radiusM(10), H.h, 1, (i) => [H.h[i][1] / 1e5, H.h[i][2] / 1e5])
       .filter((p) => kinds.includes(H.h[p.i][0])).map((p) => ({ ...p, d: effD(o, p.x, p.y, p.d) })).sort((p, q) => p.d - q.d).slice(0, 12)
-      .map((p) => ({ ...p, name: H.h[p.i][3], kind: H.kinds[H.h[p.i][0]], web: H.h[p.i][4], phone: H.h[p.i][5] }));
+      .map((p) => ({ ...p, name: H.h[p.i][3], kind: H.kinds[H.h[p.i][0]], web: webUrl(H.h[p.i][4]), phone: H.h[p.i][5] }));
   }
+  const webUrl = (w) => { w = String(w || "").trim(); if (!w) return ""; if (/^https?:\/\//i.test(w)) return w; return /^[a-z][a-z0-9+.-]*:/i.test(w) ? "" : "http://" + w; };
   const fmtPhone = (p) => { const m = String(p).replace(/\D/g, "").match(/^1?(\d{3})(\d{3})(\d{4})$/); return m ? `(${m[1]}) ${m[2]}-${m[3]}` : p; };
   let detailItems = [];
   function listingLinks(hood, tenure) {
     const q = `${hood}, San Francisco, CA`;
     const z = `https://www.zillow.com/homes/${tenure === "buy" ? "for_sale" : "for_rent"}/${encodeURIComponent(q).replace(/%20/g, "-")}_rb/`;
     const cl = `https://sfbay.craigslist.org/search/sfc/${tenure === "buy" ? "rea" : "apa"}?query=${encodeURIComponent(hood)}`;
-    return `<div class="links"><a class="btn" href="${z}" target="_blank" rel="noopener">${tenure === "buy" ? "Homes for sale" : "Rentals"} on Zillow ↗</a>
+    return `<div class="links"><a class="btn" href="${z}" target="_blank" rel="noopener">${tenure === "buy" ? "For sale" : "Rentals"} on Zillow ↗</a>
       <a class="btn" href="${cl}" target="_blank" rel="noopener">Craigslist ↗</a></div>`;
   }
   function renderDetail() {
@@ -283,7 +282,7 @@
         ${listingLinks(hood, d.tenure)}
         <p class="lbl">${d.tenure === "buy" ? "Condo buildings and agents" : "Apartment buildings and leasing offices"} within 10 min</p>
         <ol class="spots">${detailItems.map((p, n) => `<li data-spot="${n}" role="button" tabindex="0"><span class="num">H</span><span class="sn"><b>${esc(p.name)}</b><small>${esc(p.kind)}${p.phone ? " · " + esc(fmtPhone(p.phone)) : ""}</small></span>
-          <span class="min">${fmtMin(walkMin(p.d))}${p.web ? `<a href="${esc(p.web)}" target="_blank" rel="noopener" class="web">Site ↗</a>` : ""}</span></li>`).join("") || "<li class='none'>No buildings listed in Overture here. Try the links above.</li>"}</ol>
+          <span class="min">${fmtMin(walkMin(p.d))}${p.web ? `<a href="${esc(p.web)}" target="_blank" rel="noopener" class="web" aria-label="${esc(p.name)} website (opens in a new tab)">Site ↗</a>` : ""}</span></li>`).join("") || "<li class='none'>No buildings listed in Overture here. Try the links above.</li>"}</ol>
         <p class="hint">Live listings come from the sites above. Buildings and offices come from Overture Maps places.</p>`;
     }
     $("#area-detail").classList.toggle("homes", d.mode === "homes");
@@ -302,7 +301,7 @@
     if (state.focus < 0) state.focus = null;
     render();
     const cell = AR.cells[k];
-    map && map.easeTo({ center: [cell.lon, cell.lat], zoom: 15.2, duration: 900, padding: pad(), ...flat() });
+    map && centerOn(cell.lon, cell.lat, 15.2, 900);
     $("#panel").scrollTop = 0;
   }
   function closeDetail() { state.detail = null; state.focus = null; render(); camera("areas"); }
@@ -314,36 +313,12 @@
     const label = nearestAddress(cell.lat, cell.lon);
     addLoc(cell.lat, cell.lon, label ? `${label} (${AR.hoods[cell.h]})` : `Center of ${AR.hoods[cell.h]}`);
   }
-  function heatColor(s) {
-    const stops = [[0, [233, 226, 214]], [45, [226, 179, 166]], [70, [217, 96, 79]], [85, [200, 16, 46]], [97, [110, 6, 23]]];
-    let i = 0; while (i < stops.length - 2 && s > stops[i + 1][0]) i++;
-    const [a0, c0] = stops[i], [a1, c1] = stops[i + 1], t = Math.max(0, Math.min(1, (s - a0) / (a1 - a0)));
-    return `rgb(${c0.map((v, j) => Math.round(v + (c1[j] - v) * t)).join(",")})`;
-  }
   function cellPoly(cell, shrink = 1) {  // shrink < 1 leaves a gap between 3D columns
     let [x1, y1, x2, y2] = cell.b;
     const dx = ((x2 - x1) * (1 - shrink)) / 2, dy = ((y2 - y1) * (1 - shrink)) / 2;
     x1 += dx; x2 -= dx; y1 += dy; y2 -= dy;
     return [[x1, y1], [x2, y1], [x2, y2], [x1, y2], [x1, y1]];
   }
-  function focusArea(n, fly = true) {
-    state.focus = n;
-    renderAreas(); drawMap();
-    const cell = AR.cells[ranked[n].k];
-    if (fly && map) map.easeTo({ center: [cell.lon, cell.lat], zoom: 14.5, duration: 700, padding: pad() });
-    const li = document.querySelector(`[data-area="${n}"]`);
-    li && li.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }
-  function checkArea(n) {
-    const r = ranked[n], cell = AR.cells[r.k];
-    // carry priorities over: picks become must-haves, the rest nice-to-have (bars/schools off unless picked)
-    CATS.forEach((c) => (state.w[c.id] = state.picks.includes(c.id) ? 2 : (c.id === "bar" || c.id === "school" ? 0 : 1)));
-    renderPrios();
-    state.view = "compare";
-    const label = nearestAddress(cell.lat, cell.lon);
-    addLoc(cell.lat, cell.lon, label ? `${label} (${AR.hoods[r.h]})` : `Center of ${AR.hoods[r.h]}`);
-  }
-
   function renderPrios() {
     $("#prios").innerHTML = CATS.map((c) => {
       const w = state.w[c.id] || 0;
@@ -371,7 +346,9 @@
     const budget = (state.t * WALK_M_PER_MIN) / MESH_DETOUR;   // max mesh-path length
     const r = budget, kx = 111320 * Math.cos(loc.lat * rad), ky = 110574;
     const pts = [];
-    const take = (lon, lat) => { if (dist(loc.lat, loc.lon, lat, lon) <= r) pts.push([lon, lat]); };
+    // Skip any point sitting exactly on the origin: a searched address IS one of the address points, and the
+    // triangulation drops duplicates, which would leave the origin outside the mesh (empty walk area, no dots).
+    const take = (lon, lat) => { if ((Math.abs(lon - loc.lon) > 1e-7 || Math.abs(lat - loc.lat) > 1e-7) && dist(loc.lat, loc.lon, lat, lon) <= r) pts.push([lon, lat]); };
     const dLat = r / ky, dLon = r / kx;
     if (A) for (let i = 0; i < A.a.length; i += 3) {
       const lon = A.a[i + 1] / 1e5, lat = A.a[i + 2] / 1e5;
@@ -457,7 +434,7 @@
   const BASE = { calm: "https://tiles.openfreemap.org/styles/positron", color: "https://tiles.openfreemap.org/styles/liberty" };
   const OUR_SRC = ["mask", "cells", "walk", "walk-edge", "links", "dots", "spots"];
   const UNDER = ["buildings-3d", "cells"];                                  // below basemap labels
-  const OVER = ["mask", "walk", "walk-mesh", "walk-edge", "links", "dots", "spots", "spot-num"];  // on top
+  const OVER = ["mask", "walk", "walk-mesh", "walk-edge", "links-case", "links", "dots", "spots", "spot-num"];  // on top
   let base = "calm";
   // Liberty is warm (tan, yellow, pink); shift it cooler: slate roads, blue-grey buildings, sea-green parks
   function coolTones() {
@@ -470,7 +447,7 @@
     set("landuse_pitch", "fill-color", "#D9E6E2"); set("landcover_sand", "fill-color", "#E8ECEA");
     set("water", "fill-color", "#A8C8E0");
     for (const l of map.getStyle().layers) {
-      if (l.type !== "line") continue;
+      if (l.type !== "line" || l.source !== "openmaptiles") continue;   // never our own layers ("links" matches /link/)
       if (/casing/.test(l.id) && /motorway|link|secondary|trunk|primary/.test(l.id)) set(l.id, "line-color", "#9FB5C5");
       else if (/motorway/.test(l.id)) set(l.id, "line-color", "#B9CCDA");
       else if (/link|secondary_tertiary|trunk_primary/.test(l.id)) set(l.id, "line-color", "#DCE6EE");
@@ -492,7 +469,7 @@
     } });
     map.once("style.load", () => {
       mapReady = true;
-      quietOn = null; quietOrig.clear();
+      quietOn = null; quietOrig.clear(); cellsKey = null;
       map.setPaintProperty("buildings-3d", "fill-extrusion-color", name === "color" ? "hsl(205,12%,84%)" : "#dcdcd8");
       if (name === "color") coolTones();
       drawMap();
@@ -519,20 +496,24 @@
   const dotFeature = (cat, ni, x, y, d) => ({ type: "Feature", properties: { cat, c: CAT_COLOR[CATS[cat].id], name: P.names[ni], label: CATS[cat].label, mins: Math.round(walkMin(d)), d }, geometry: { type: "Point", coordinates: [x, y] } });
   let selCat = null, selPopup = null, selKey = null;
   const LINK_MAX_M = 450;
-  function selectDot(f) {
+  function selectDot(f, toggle = true) {
     const p = f.properties, cat = +p.cat, [x, y] = f.geometry.coordinates;
-    if (selKey === pkey(x, y)) { clearSel(); return; }   // click the same dot again to unselect
+    if (selKey === pkey(x, y)) { if (toggle) clearSel(); return; }   // click the same dot again to unselect
     selKey = pkey(x, y);
+    markRow();
     if (selPopup) { selPopup._wfSwap = true; selPopup.remove(); }
     const where = state.view === "compare" ? `from ${LETTERS[state.active]}` : "from the block center";
-    selPopup = new maplibregl.Popup({ closeButton: true, offset: 10, className: "dotpop" }).setLngLat([x, y])
-      .setHTML(`<i style="background:${esc(p.c)}"></i><b>${esc(p.name)}</b><small>${esc(p.label)} · ${where}</small><small class="modes">${travel(+p.d)}</small><small class="tip">Click again to show everything</small>`).addTo(map);
+    selPopup = new maplibregl.Popup({ closeButton: true, offset: 10, className: "dotpop", maxWidth: "300px" }).setLngLat([x, y])
+      .setHTML(`<i style="background:${esc(p.c)}"></i><b>${esc(p.name)}</b><small>${esc(p.label)} · ${where}</small><small class="modes">${travel(+p.d)}</small><small class="tip">${cat < 0 ? "Click again to close" : "Click again to show everything"}</small>`).addTo(map);
     selPopup.on("close", () => { if (selPopup && !selPopup._wfSwap) clearSel(); });
     if (cat < 0) return;  // homes: popup only
     selCat = cat;
     // all visible places of the same type, from both layers
-    const pts = [];
-    for (const src of ["dots", "spots"]) (map.getSource(src)._data.features || []).forEach((g) => { if (+g.properties.cat === cat) pts.push(g.geometry.coordinates); });
+    const pts = [], have = new Set();   // top spots are in both layers: count each place once
+    for (const src of ["dots", "spots"]) (map.getSource(src)._data.features || []).forEach((g) => {
+      const k = pkey(...g.geometry.coordinates);
+      if (+g.properties.cat === cat && !have.has(k)) { have.add(k); pts.push(g.geometry.coordinates); }
+    });
     const kx = 111320 * Math.cos(y * rad), ky = 110574, lines = [];
     if (pts.length >= 2 && typeof d3 !== "undefined") {
       const del = d3.Delaunay.from(pts), t = del.triangles, seen = new Set();
@@ -569,9 +550,14 @@
       if (f) { selectDot(f); return; }
     }
   }
+  // keep the list in step with the map: the selected place's row is highlighted
+  function markRow() {
+    const n = selKey == null ? -1 : detailItems.findIndex((p) => pkey(p.x, p.y) === selKey);
+    document.querySelectorAll("#area-detail [data-spot]").forEach((li) => li.classList.toggle("hot", +li.dataset.spot === n));
+  }
   function clearSel() {
     if (!mapReady) return;
-    selCat = null; selKey = null;
+    selCat = null; selKey = null; markRow();
     if (selPopup) { selPopup._wfSwap = true; selPopup.remove(); selPopup = null; }
     map.getSource("links").setData(EMPTY);
     for (const [l, props] of [["dots", ["circle-opacity", "circle-stroke-opacity"]], ["spots", ["circle-opacity", "circle-stroke-opacity"]], ["spot-num", ["text-opacity"]]])
@@ -582,6 +568,7 @@
 
   // ---------- map ----------
   const EMPTY = { type: "FeatureCollection", features: [] };
+  let cellsKey = null;
   function drawMap() {
     if (!mapReady) return;
     const cmp = state.view === "compare", ar = state.view === "areas";
@@ -597,8 +584,12 @@
     if (heat && AR) {
       const fk = ar && state.focus != null && ranked[state.focus] ? ranked[state.focus].k : -1;
       const dk = state.detail ? state.detail.k : fk;
-      const feats = AR.cells.map((c, k) => ({ type: "Feature", properties: { k, s: cellScore(c, state.picks), h: AR.hoods[c.h], f: k === dk ? 1 : 0 }, geometry: { type: "Polygon", coordinates: [cellPoly(c, 0.92)] } }));
-      map.getSource("cells").setData({ type: "FeatureCollection", features: feats });
+      const ck = state.picks.join() + "|" + dk;
+      if (ck !== cellsKey) {
+        cellsKey = ck;
+        const feats = AR.cells.map((c, k) => ({ type: "Feature", properties: { k, s: cellScore(c, state.picks), h: AR.hoods[c.h], f: k === dk ? 1 : 0 }, geometry: { type: "Polygon", coordinates: [cellPoly(c, 0.92)] } }));
+        map.getSource("cells").setData({ type: "FeatureCollection", features: feats });
+      }
       areaMarkers = !ar || state.detail ? [] : ranked.map((r, n) => {
         const el = document.createElement("div");
         el.className = "amk" + (state.focus === n ? " on" : "");
@@ -639,6 +630,7 @@
     markers = state.locs.map((l, k) => {
       const el = document.createElement("div");
       el.className = "mk" + (k === state.active ? " on" : "");
+      el.style.background = COLORS[k];   // same colour as the pin in the panel
       el.textContent = LETTERS[k];
       el.title = l.label;
       el.addEventListener("click", (e) => { e.stopPropagation(); state.active = k; render(); });
@@ -663,12 +655,20 @@
     map.fitBounds(b, { padding: pad(), maxZoom: 16, duration: 900, ...flat() });
   }
   // keep the subject clear of the floating panel
-  let introDone = false;
-  const flat = () => (introDone ? {} : { pitch: 0, bearing: 0 });
+  // Camera moves land flat (2D) unless the visitor has tilted or rotated the map themselves.
+  // (A timer used to decide this; a click during the intro could leave the map stuck in 3D.)
+  let userTilt = false;
+  const flat = () => (userTilt ? {} : { pitch: 0, bearing: 0 });
+  // Centre on a point in the part of the map the panel doesn't cover. Uses an offset, not easeTo's
+  // `padding`: that one sticks to the map, and every later fitBounds would add its padding on top.
+  function centerOn(lon, lat, zoom, duration, extra = {}) {
+    const p = pad();
+    map.easeTo({ center: [lon, lat], zoom, duration, offset: [(p.left - p.right) / 2, (p.top - p.bottom) / 2], ...flat(), ...extra });   // flat(): a click during the intro still lands in 2D
+  }
   function pad() {
     const p = $("#panel").getBoundingClientRect(), w = innerWidth;
-    if (w <= 900) return { top: 30, left: 30, right: 30, bottom: Math.min(innerHeight - p.top, innerHeight * 0.55) + 20 };
-    return { top: 40, bottom: 40, right: 70, left: p.right + 30 };
+    if (w <= 900) return { top: 70, left: 30, right: 56, bottom: Math.min(innerHeight - p.top, innerHeight * 0.55) + 20 };
+    return { top: 64, bottom: 40, right: 70, left: p.right + 30 };   // top clears the "Last viewed" button
   }
 
   function firstSymbolLayer() {
@@ -686,18 +686,20 @@
       map.fitBounds(b, { padding: pad(), maxZoom: 14, duration: 900, ...flat() });
     } else map.fitBounds(SF, { padding: pad(), duration: 900, ...flat() });
   }
-  function resetView() { map.stop(); map.easeTo({ pitch: 0, bearing: 0, duration: 500 }); setTimeout(() => map.fitBounds(SF, { padding: pad(), duration: 700 }), 520); }
+  function resetView() { userTilt = false; map.stop(); map.easeTo({ pitch: 0, bearing: 0, duration: 500 }); setTimeout(() => map.fitBounds(SF, { padding: pad(), duration: 700 }), 520); }
   function toggle3D(btn) {
     const flat = map.getPitch() < 5;
+    userTilt = flat;
     map.easeTo({ pitch: flat ? 60 : 0, bearing: flat ? -25 : 0, duration: 800 });
     btn.textContent = flat ? "2D" : "3D";
+    btn.setAttribute("aria-label", flat ? "Switch to flat 2D view" : "Switch to tilted 3D view");
   }
   // small control group under zoom: reset view, 2D/3D
   class ViewControl {
     onAdd() {
       const c = document.createElement("div");
       c.className = "maplibregl-ctrl maplibregl-ctrl-group viewctl";
-      c.innerHTML = `<button type="button" title="Reset view" aria-label="Reset view" data-a="reset">⤢</button><button type="button" title="Toggle 3D" aria-label="Toggle 3D" data-a="tilt">3D</button>`;
+      c.innerHTML = `<button type="button" title="Reset view" aria-label="Reset view" data-a="reset">⤢</button><button type="button" title="Tilt the map (3D) or flatten it (2D)" aria-label="Switch to tilted 3D view" data-a="tilt">3D</button>`;
       c.addEventListener("click", (e) => {
         const b = e.target.closest("button"); if (!b) return;
         if (b.dataset.a === "reset") { resetView(); c.querySelector('[data-a="tilt"]').textContent = "3D"; }
@@ -719,6 +721,7 @@
     window.walkfit = { get map() { return map; }, state };  // handy for debugging in the console
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
     map.addControl(new ViewControl(), "top-right");
+    for (const ev of ["pitchstart", "rotatestart"]) map.on(ev, (e) => { if (e.originalEvent) userTilt = true; });   // dragged by hand
     // add our layers as soon as the style is ready (the "load" event waits for every tile in the tilted view)
     map.once("style.load", () => {
       mapReady = true;
@@ -733,7 +736,7 @@
       // outside the working area fades to paper; zooming out brings the city back
       map.addLayer({ id: "mask", type: "fill", source: "mask", paint: { "fill-color": "#FBFAF7", "fill-opacity": ["interpolate", ["linear"], ["zoom"], 12.8, 0, 14.2, 0.82] } });
       map.addSource("cells", { type: "geojson", data: EMPTY, promoteId: "k" });
-      // greyscale columns: darker and taller = better match; the selected block is white
+      // single-hue teal columns: darker and taller = better match; the hovered or selected block is amber
       map.addLayer({ id: "cells", type: "fill-extrusion", source: "cells", paint: {
         "fill-extrusion-color": ["case", ["==", ["get", "f"], 1], "#F2A93B", ["boolean", ["feature-state", "hover"], false], "#F2A93B",
           ["interpolate", ["linear"], ["get", "s"], 0, "#E3F0EE", 50, "#A9D3CE", 75, "#5FAFA6", 90, "#2A8079", 98, "#0E4B4C"]],
@@ -759,7 +762,11 @@
       map.addLayer({ id: "walk-mesh", type: "line", source: "walk", minzoom: 15, paint: { "line-color": "#0E5A5C", "line-opacity": 0.10, "line-width": 0.5 } });
       map.addLayer({ id: "walk-edge", type: "line", source: "walk-edge", paint: { "line-color": "#0E5A5C", "line-width": 1.5 } });
       map.addSource("links", { type: "geojson", data: EMPTY });
-      map.addLayer({ id: "links", type: "line", source: "links", paint: { "line-color": ["get", "c"], "line-width": 1.4, "line-opacity": 0.75 } });
+      // same-type web: exactly the dot colour at full opacity, on a thin white casing so it holds
+      // against the walk-area tint and the basemap
+      const round = { "line-cap": "round", "line-join": "round" };
+      map.addLayer({ id: "links-case", type: "line", source: "links", layout: round, paint: { "line-color": "#FFFFFF", "line-width": 3.6, "line-opacity": 0.9 } });
+      map.addLayer({ id: "links", type: "line", source: "links", layout: round, paint: { "line-color": ["get", "c"], "line-width": 1.8, "line-opacity": 1 } });
       map.addLayer({ id: "dots", type: "circle", source: "dots", paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, 2.5, 16, 5.5], "circle-color": ["get", "c"], "circle-stroke-color": "#fff", "circle-stroke-width": 1,
         "circle-opacity-transition": { duration: 250 }, "circle-stroke-opacity-transition": { duration: 250 } } });
       map.addSource("spots", { type: "geojson", data: EMPTY });
@@ -788,11 +795,10 @@
       render();
       // intro: hold the 3D view a moment, then fly down to the flat 2D map
       setTimeout(() => {
-        setTimeout(() => (introDone = true), 4300);
-        if (state.view === "areas" && state.detail) { const c = AR.cells[state.detail.k]; map.flyTo({ center: [c.lon, c.lat], zoom: 15.2, pitch: 0, bearing: 0, padding: pad(), duration: 3000 }); return; }
+        if (state.view === "areas" && state.detail) { const c = AR.cells[state.detail.k]; centerOn(c.lon, c.lat, 15.2, 3000, { pitch: 0, bearing: 0 }); return; }
         if (state.view === "compare" && state.locs.length) { map.easeTo({ pitch: 0, bearing: 0, duration: 2200 }); setTimeout(fit, 2250); return; }
         const cam = map.cameraForBounds(state.view === "areas" && ranked.length ? ranked.reduce((b, r) => b.extend([AR.cells[r.k].lon, AR.cells[r.k].lat]), new maplibregl.LngLatBounds()) : SF, { padding: pad() });
-        map.flyTo({ ...cam, pitch: 0, bearing: 0, duration: 4200, curve: 1.1, easing: (t) => 1 - Math.pow(1 - t, 3), essential: true });
+        map.flyTo({ ...cam, pitch: 0, bearing: 0, duration: 4200, curve: 1.1, easing: (t) => 1 - Math.pow(1 - t, 3) });
       }, 700);
     });
   }
@@ -810,9 +816,16 @@
     }
     return best == null ? null : `${A.nums[best]} ${A.streets[A.a[best * 3]]}`;
   }
+  // short message under the search box; returns to the resting text after a few seconds
+  let restText = "Loading San Francisco addresses…", noteTimer;
+  function note(msg) {
+    const el = $("#loadmsg");
+    el.textContent = msg; el.classList.remove("nudge"); void el.offsetWidth; el.classList.add("nudge");
+    clearTimeout(noteTimer); noteTimer = setTimeout(() => { el.textContent = restText; el.classList.remove("nudge"); }, 4500);
+  }
   function addLoc(lat, lon, label) {
     label = label || nearestAddress(lat, lon) || "Dropped pin";
-    if (state.locs.length >= MAX_LOCS) state.locs.pop();
+    if (state.locs.length >= MAX_LOCS) { note(`${MAX_LOCS} addresses is the limit. Remove one (×) to add another.`); return; }
     state.locs.push({ lat, lon, label });
     state.active = state.locs.length - 1;
     render(); fit();
@@ -892,11 +905,17 @@
     return `${h.b}–${h.b + 99} block of ${esc(A.streets[h.s])} <small>${h.n} address${h.n === 1 ? "" : "es"}</small>`;
   }
   // Wires one search box + suggestion list. onChoose(lat, lon, label) fires on an address or block.
+  let searchSeq = 0;
   function attachSearch(input, ul, onChoose) {
     let sel = -1, hits = [], timer;
+    if (!ul.id) ul.id = "suggest-" + ++searchSeq;
+    input.setAttribute("role", "combobox"); input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("aria-controls", ul.id); input.setAttribute("aria-expanded", "false");
     const show = () => {
+      input.setAttribute("aria-expanded", String(!!hits.length));
+      if (sel >= 0 && hits.length) input.setAttribute("aria-activedescendant", `${ul.id}-${sel}`); else input.removeAttribute("aria-activedescendant");
       if (!hits.length) { ul.hidden = true; return; }
-      ul.innerHTML = hits.map((h, n) => `<li role="option" data-n="${n}" class="${h.type}" aria-selected="${n === sel}">${hitHtml(h)}</li>`).join("");
+      ul.innerHTML = hits.map((h, n) => `<li role="option" id="${ul.id}-${n}" data-n="${n}" class="${h.type}" aria-selected="${n === sel}">${hitHtml(h)}</li>`).join("");
       ul.hidden = false;
       const on = ul.querySelector('[aria-selected="true"]');
       on && on.scrollIntoView({ block: "nearest" });
@@ -905,16 +924,25 @@
       if (!h || h.type === "hint") return;
       if (h.type === "street") { input.value = A.streets[h.s] + " "; hits = search(input.value); sel = -1; show(); input.focus(); return; }
       const j = h.j;
-      onChoose(A.a[j * 3 + 2] / 1e5, A.a[j * 3 + 1] / 1e5, h.type === "block" ? `${h.b} block of ${A.streets[h.s]}` : label(j));
+      onChoose(A.a[j * 3 + 2] / 1e5, A.a[j * 3 + 1] / 1e5, h.type === "block" ? `${h.b ? h.b : "0–99"} block of ${A.streets[h.s]}` : label(j));
       hits = []; sel = -1; show();
     };
-    input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { hits = search(input.value); sel = -1; show(); }, 120); });
+    input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => {
+      hits = search(input.value); sel = -1;
+      if (!hits.length && norm(input.value).length >= 3) hits = [{ type: "hint", msg: "No San Francisco street matches that. Try just the street name, e.g. \u201cturk\u201d." }];
+      show(); }, 120); });
     input.addEventListener("keydown", (e) => {
       if (!hits.length) return;
       if (e.key === "ArrowDown") { sel = (sel + 1) % hits.length; show(); e.preventDefault(); }
       else if (e.key === "ArrowUp") { sel = (sel - 1 + hits.length) % hits.length; show(); e.preventDefault(); }
-      else if (e.key === "Enter") { pick(hits[sel >= 0 ? sel : hits.findIndex((h) => h.type !== "hint")]); e.preventDefault(); }
-      else if (e.key === "Escape") { hits = []; show(); }
+      else if (e.key === "Enter") {
+        e.preventDefault();
+        const first = hits.findIndex((h) => h.type !== "hint");
+        if (sel >= 0) pick(hits[sel]);
+        else if (first >= 0 && hits[first].type === "block") { sel = first; show(); }   // don't guess a block: highlight the first, Enter again confirms
+        else pick(hits[first]);
+      }
+      else if (e.key === "Escape") { hits = []; show(); e.stopPropagation(); }   // first Esc closes the list, not the sheet
     });
     ul.addEventListener("mousedown", (e) => { const li = e.target.closest("li"); if (li) { e.preventDefault(); pick(hits[+li.dataset.n]); } });
     input.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== input) { hits = []; show(); } }, 150));
@@ -937,6 +965,7 @@
     s.classList.remove("open");
     $("#panel").classList.remove("sheet-open");
     setTimeout(() => (s.hidden = true), 220);
+    if (state.view === "start") $("#open-addr").focus({ preventScroll: true });
   }
   function renderSheet() {
     const box = $("#addr-fields");
@@ -1026,7 +1055,7 @@
     readHash(); syncSeg(); renderPrios();
     $("#recent-pop").hidden = true; $("#recent-btn").setAttribute("aria-expanded", "false");
     render();
-    if (state.view === "areas" && state.detail) { const c = AR.cells[state.detail.k]; map && map.easeTo({ center: [c.lon, c.lat], zoom: 15.2, padding: pad(), duration: 900 }); }
+    if (state.view === "areas" && state.detail) { const c = AR.cells[state.detail.k]; map && centerOn(c.lon, c.lat, 15.2, 900); }
     else camera(state.view);
   }
   function readHash() {
@@ -1034,15 +1063,20 @@
     if (["start", "areas", "compare"].includes(h.get("v"))) state.view = h.get("v");
     const pk = h.get("p");
     const dd = (h.get("d") || "").split(",");
-    if (dd[0] !== "" && !isNaN(+dd[0])) state.detail = { k: +dd[0], mode: dd[1] === "homes" ? "homes" : "interests", tenure: dd[2] === "buy" ? "buy" : "rent" };
+    if (dd[0] !== "" && Number.isInteger(+dd[0]) && AR && AR.cells[+dd[0]]) state.detail = { k: +dd[0], mode: dd[1] === "homes" ? "homes" : "interests", tenure: dd[2] === "buy" ? "buy" : "rent" };
     if (pk) state.picks = pk.split(",").filter((id) => CATS.some((c) => c.id === id)).slice(0, MAX_PICKS);
     if ([5, 10, 15].includes(+h.get("t"))) state.t = +h.get("t");
     const w = h.get("w");
     if (w && w.length === CATS.length) CATS.forEach((c, i) => (state.w[c.id] = Math.min(2, +w[i] || 0)));
     const l = h.get("l");
     if (l && !h.get("v")) state.view = "compare";
-    if (l) state.locs = l.split(";").slice(0, MAX_LOCS).map((s) => { const [a, b, ...n] = s.split(","); return { lat: +a, lon: +b, label: decodeURIComponent(n.join(",")) || "Dropped pin" }; }).filter((x) => isFinite(x.lat) && isFinite(x.lon));
+    if (l) state.locs = l.split(";").slice(0, MAX_LOCS).map((s) => { const [a, b, ...n] = s.split(","); return { lat: +a, lon: +b, label: safeDecode(n.join(",")) || "Dropped pin" }; })
+      .filter((x) => isFinite(x.lat) && isFinite(x.lon) && Math.abs(x.lat - 37.77) < 0.2 && Math.abs(x.lon + 122.44) < 0.2);   // SF only
+    // a link that can't be shown as written falls back to the nearest step that can
+    if (state.view === "areas" && !state.picks.length && !state.detail) state.view = "start";
+    state.active = Math.min(state.active, Math.max(0, state.locs.length - 1));
   }
+  const safeDecode = (t) => { try { return decodeURIComponent(t); } catch { return t; } };
 
   // ---------- events ----------
   function go(view) {
@@ -1071,8 +1105,10 @@
     document.querySelectorAll(".area").forEach((el) => el.classList.toggle("hot", k != null && +el.dataset.k === k));
   }
   function copyLink(btn) {
-    const done = () => { btn.textContent = "Link copied ✓"; setTimeout(() => (btn.textContent = "Copy link"), 1800); };
-    navigator.clipboard?.writeText(location.href).then(done, () => prompt("Copy this link:", location.href));
+    const label = btn.dataset.label || (btn.dataset.label = btn.textContent);
+    const done = () => { btn.textContent = "Link copied ✓"; setTimeout(() => (btn.textContent = label), 1800); };
+    const manual = () => prompt("Copy this link:", location.href);
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(location.href).then(done, manual); else manual();
   }
   function showHint() {
     try { if (localStorage.getItem("walkfit.hint")) return; localStorage.setItem("walkfit.hint", "1"); } catch { return; }
@@ -1087,7 +1123,7 @@
     // keyboard: Enter / Space activate list rows that act as buttons
     document.addEventListener("keydown", (e) => {
       const el = e.target.closest && e.target.closest('[role="button"][tabindex]');
-      if (el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); el.click(); }
+      if (el && el === e.target && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); el.click(); }   // not when focus is on a link inside the row
     });
     document.addEventListener("click", (e) => { const s = e.target.closest("[data-share]"); if (s) { e.stopPropagation(); copyLink(s); } }, true);
     $("#legend-sel").addEventListener("click", (e) => { if (e.target.closest("[data-clearsel]")) clearSel(); });
@@ -1116,9 +1152,14 @@
       if (t("[data-tenure]")) { state.detail.tenure = t("[data-tenure]").dataset.tenure; render(); return; }
       if (t("[data-checkcell]")) { checkCell(+t("[data-checkcell]").dataset.checkcell); return; }
       const sp = t("[data-spot]");
-      if (sp && detailItems[+sp.dataset.spot]) { const p = detailItems[+sp.dataset.spot]; map.easeTo({ center: [p.x, p.y], zoom: 16.5, duration: 600, padding: pad() }); }
+      if (sp && detailItems[+sp.dataset.spot] && mapReady) {
+        const p = detailItems[+sp.dataset.spot];
+        centerOn(p.x, p.y, Math.max(map.getZoom(), 15.8), 600);
+        const f = (map.getSource("spots")._data.features || [])[+sp.dataset.spot];
+        if (f) selectDot(f, false);
+      }
     });
-    document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => { state.t = +b.dataset.t; syncSeg(); render(); fit(); }));
+    document.querySelectorAll(".seg button[data-t]").forEach((b) => b.addEventListener("click", () => { state.t = +b.dataset.t; syncSeg(); render(); fit(); }));
     $("#prios").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; state.w[b.dataset.c] = +b.dataset.v; renderPrios(); render(); });
     $("#results").addEventListener("click", (e) => {
       const d = e.target.closest("[data-demo]");
@@ -1126,10 +1167,8 @@
       const rm = e.target.closest("[data-rm]");
       if (rm) { state.locs.splice(+rm.dataset.rm, 1); state.active = Math.max(0, Math.min(state.active, state.locs.length - 1)); render(); return; }
       const f = e.target.closest("[data-focus]");
-      if (f) { state.active = +f.dataset.focus; render(); const l = state.locs[state.active]; map && map.easeTo({ center: [l.lon, l.lat], zoom: 15, padding: pad(), duration: 700 }); return; }
-      if (e.target.id === "share") {
-        navigator.clipboard?.writeText(location.href).then(() => (e.target.textContent = "Link copied ✓"), () => prompt("Copy this link:", location.href));
-      }
+      if (f) { state.active = +f.dataset.focus; render(); const l = state.locs[state.active]; map && centerOn(l.lon, l.lat, 15, 700); return; }
+      if (e.target.id === "share") copyLink(e.target);
     });
     $("#recent-btn").addEventListener("click", () => { const p = $("#recent-pop"); p.hidden = !p.hidden; $("#recent-btn").setAttribute("aria-expanded", String(!p.hidden)); });
     $("#recent-list").addEventListener("click", (e) => { const b = e.target.closest("[data-recent]"); if (b) restoreRecent(+b.dataset.recent); });
@@ -1143,7 +1182,7 @@
     $("#addr-go").addEventListener("click", submitSheet);
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#addr-sheet").hidden) closeSheet(); });
   }
-  function syncSeg() { document.querySelectorAll(".seg button").forEach((b) => b.setAttribute("aria-checked", +b.dataset.t === state.t)); }
+  function syncSeg() { document.querySelectorAll(".seg button[data-t]").forEach((b) => b.setAttribute("aria-checked", +b.dataset.t === state.t)); }
 
   // ---------- boot ----------
   async function boot() {
@@ -1156,20 +1195,26 @@
     const nav = performance.getEntriesByType && performance.getEntriesByType("navigation")[0];
     if (nav && nav.type === "reload") history.replaceState(null, "", location.pathname + location.search);
     readHash(); syncSeg(); renderPrios(); bind(); renderRecent(); showHint();
-    if (typeof maplibregl !== "undefined") initMap(); else render();
+    if (typeof maplibregl !== "undefined") initMap();
     render();
     try {
       A = await fetch("data/addresses.json").then((r) => r.json());
       buildIndex();
       $("#q").disabled = false;
       if (!$("#addr-sheet").hidden) renderSheet();
-      $("#loadmsg").textContent = `${A.nums.length.toLocaleString()} San Francisco addresses`;
+      $("#loadmsg").textContent = restText = `${A.nums.length.toLocaleString()} San Francisco addresses`;
       // relabel dropped pins now that addresses are available
       state.locs.forEach((l) => { if (l.label === "Dropped pin") l.label = nearestAddress(l.lat, l.lon) || l.label; });
       render();
     } catch (e) {
-      $("#loadmsg").textContent = "Address search failed to load. You can still click the map.";
+      $("#loadmsg").textContent = restText = "Address search failed to load. You can still click the map.";
+      $("#sheet-load").textContent = "Address search failed to load. Close this and click the map in step 3 instead.";
     }
   }
-  boot().catch((e) => { $("#results").innerHTML = `<div class="empty"><p>Couldn't load the places data (${esc(e.message)}). Please refresh.</p></div>`; });
+  boot().catch((e) => {
+    // shown in place of step 1, where the visitor actually is
+    document.querySelectorAll(".view").forEach((v) => (v.hidden = v.id !== "view-start"));
+    $("#view-start").innerHTML = `<div class="empty" role="alert"><p><b>Couldn't load the map data.</b> Check your connection and refresh the page.</p><p class="hint">${esc(e.message)}</p></div>`;
+    console.error(e);
+  });
 })();
