@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
   <div id="map" role="region" aria-label="Map of San Francisco"></div>
@@ -27,7 +27,9 @@
     </div>
   </div>
 
-  <aside id="panel">
+  <aside id="panel" data-size="half">
+    <!-- phones/tablets: bottom-sheet handle (tap or swipe); hidden on desktop -->
+    <button id="grip" aria-controls="panel" aria-expanded="true"><span class="pill"></span><span id="grip-l">Show map</span></button>
     <header>
       <h1>Walkfit <span>/ SF</span></h1>
       <nav class="steps" aria-label="Steps">
@@ -117,7 +119,7 @@
 
   <script src="vendor/maplibre-gl.js"></script>  <!-- MapLibre GL JS 4.7.1, BSD-3 -->
   <script src="vendor/d3-delaunay.min.js"></script>  <!-- d3-delaunay 6.0.4, ISC -->
-  <script src="lib.js"></script>
-  <script src="app.js"></script>
+  <script src="lib.js?v=6"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>

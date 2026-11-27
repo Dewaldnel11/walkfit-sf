@@ -294,11 +294,40 @@
       ${body}
       <button class="primary" data-checkcell="${d.k}">Next: compare specific addresses here →</button>`;
   }
+  // ---------- phone/tablet bottom sheet: peek (map first) · half · full ----------
+  const SIZES = ["peek", "half", "full"];
+  const isSheet = () => innerWidth <= 900;
+  function panelSize(size) {
+    const p = $("#panel");
+    if (!isSheet()) { p.dataset.size = "half"; return; }
+    p.dataset.size = size;
+    $("#grip").setAttribute("aria-expanded", String(size !== "peek"));
+    $("#grip-l").textContent = size === "peek" ? "Show list" : "Show map";
+    if (size === "peek") p.scrollTop = 0;
+  }
+  function bindSheet() {
+    const g = $("#grip"); let y0 = null, moved = 0;
+    const step = (d) => panelSize(SIZES[Math.max(0, Math.min(2, SIZES.indexOf($("#panel").dataset.size) + d))]);
+    g.addEventListener("pointerdown", (e) => { y0 = e.clientY; moved = 0; g.setPointerCapture(e.pointerId); });
+    g.addEventListener("pointermove", (e) => { if (y0 != null) moved = e.clientY - y0; });
+    g.addEventListener("pointerup", () => {
+      if (y0 == null) return; y0 = null;
+      if (moved < -30) step(1); else if (moved > 30) step(-1);              // swipe up = bigger, down = smaller
+      else panelSize($("#panel").dataset.size === "peek" ? "half" : "peek");    // tap toggles list / map
+    });
+    g.addEventListener("keydown", (e) => { if (e.key === "ArrowUp") { e.preventDefault(); step(1); } if (e.key === "ArrowDown") { e.preventDefault(); step(-1); } });
+    g.addEventListener("click", (e) => { if (e.detail === 0) panelSize($("#panel").dataset.size === "peek" ? "half" : "peek"); });  // keyboard Enter/Space
+    addEventListener("resize", () => { if (!isSheet()) panelSize("half"); });
+    // peek always shows the top of the current step (focus or row highlights can't scroll it away)
+    $("#panel").addEventListener("scroll", (e) => { const p = e.currentTarget; if (p.dataset.size === "peek" && p.scrollTop) p.scrollTop = 0; });
+  }
+
   function openDetail(k) {
     if (state.view !== "areas") state.view = "areas";
     state.detail = { k, mode: "interests", tenure: "rent" };
     state.focus = ranked.findIndex((r) => r.k === k);
     if (state.focus < 0) state.focus = null;
+    panelSize("peek");                 // on a phone, show the area on the map first; the list is one tap away
     render();
     const cell = AR.cells[k];
     map && centerOn(cell.lon, cell.lat, 15.2, 900);
@@ -510,6 +539,7 @@
     if (selKey === pkey(x, y)) { if (toggle) clearSel(); return; }   // click the same dot again to unselect
     selKey = pkey(x, y);
     markRow();
+    if (isSheet() && $("#panel").dataset.size !== "peek") panelSize("peek");   // phone: drop the sheet so the place and its links show
     if (selPopup) { selPopup._wfSwap = true; selPopup.remove(); }
     const where = state.view === "compare" ? `from ${LETTERS[state.active]}` : "from the block center";
     selPopup = new maplibregl.Popup({ closeButton: true, offset: 10, className: "dotpop", maxWidth: "300px" }).setLngLat([x, y])
@@ -971,7 +1001,7 @@
     sheet = [null, null, null];
     renderSheet();
     const s = $("#addr-sheet");
-    $("#panel").scrollTop = 0; $("#panel").classList.add("sheet-open");
+    panelSize("full"); $("#panel").scrollTop = 0; $("#panel").classList.add("sheet-open");
     s.hidden = false;
     requestAnimationFrame(() => s.classList.add("open"));
     setTimeout(() => { const f = s.querySelector("input"); f && f.focus({ preventScroll: true }); }, 250);
@@ -979,7 +1009,7 @@
   function closeSheet() {
     const s = $("#addr-sheet");
     s.classList.remove("open");
-    $("#panel").classList.remove("sheet-open");
+    $("#panel").classList.remove("sheet-open"); if ($("#panel").dataset.size === "full") panelSize("half");
     setTimeout(() => (s.hidden = true), 220);
     if (state.view === "start") $("#open-addr").focus({ preventScroll: true });
   }
@@ -1105,6 +1135,7 @@
     }
     const changed = state.view !== view;
     state.view = view; state.focus = null; state.detail = null;
+    panelSize("half");
     render();
     if (changed || view !== "start") camera(view);
     if (view === "start" && !state.picks.length) $("#understood").textContent = "Pick at least one activity first ↑";
@@ -1144,6 +1175,7 @@
     document.addEventListener("click", (e) => { const s = e.target.closest("[data-share]"); if (s) { e.stopPropagation(); copyLink(s); } }, true);
     $("#legend-sel").addEventListener("click", (e) => { if (e.target.closest("[data-clearsel]")) clearSel(); });
     $("#key-list").addEventListener("click", (e) => { const b = e.target.closest("[data-keycat]"); if (b) selectCategory(+b.dataset.keycat); });
+    bindSheet();
     if (innerWidth <= 900) { $("#key").classList.add("closed"); $("#key-btn").setAttribute("aria-expanded", "false"); }
     $("#key-btn").addEventListener("click", () => { const k = $("#key"); k.classList.toggle("closed"); $("#key-btn").setAttribute("aria-expanded", String(!k.classList.contains("closed"))); });
     $("#areas").addEventListener("mouseover", (e) => { const li = e.target.closest(".area"); setHover(li ? +li.dataset.k : null); });
